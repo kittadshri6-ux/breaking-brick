@@ -1,0 +1,2029 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Treasure Wall Breaker 3D</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
+    <script src="https://unpkg.com/@tonconnect/ui@2.0.9/dist/tonconnect-ui.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            background-color: #09080d;
+            font-family: 'Nunito', sans-serif;
+            touch-action: none;
+            overscroll-behavior: none;
+        }
+        #webgl-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            cursor: pointer;
+            touch-action: none;
+        }
+        .safe-top {
+            padding-top: max(0.65rem, env(safe-area-inset-top));
+        }
+        .safe-bottom {
+            padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+        }
+        .font-display {
+            font-family: 'Cinzel', serif;
+        }
+        .stone-panel {
+            background: linear-gradient(180deg, rgba(24, 22, 32, 0.9) 0%, rgba(14, 13, 20, 0.96) 100%);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(251, 191, 36, 0.28);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        }
+        .btn-upgrade {
+            transition: transform 0.08s ease, filter 0.15s ease, box-shadow 0.08s ease;
+            box-shadow: 0 4px 0 rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+            min-height: 44px;
+        }
+        .btn-upgrade:active:not(:disabled) {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+        }
+        .btn-upgrade:disabled {
+            opacity: 0.48;
+            cursor: not-allowed;
+            filter: grayscale(0.65);
+        }
+        #subPageContainer {
+            top: calc(132px + env(safe-area-inset-top));
+            bottom: calc(76px + env(safe-area-inset-bottom));
+            -webkit-overflow-scrolling: touch;
+            touch-action: pan-y;
+        }
+        @media (max-width: 640px) {
+            #subPageContainer {
+                top: calc(124px + env(safe-area-inset-top));
+                bottom: calc(74px + env(safe-area-inset-bottom));
+            }
+        }
+        @keyframes floatPrompt {
+            0%, 100% { transform: translateY(0px) scale(1); }
+            50% { transform: translateY(-6px) scale(1.04); }
+        }
+        .animate-float {
+            animation: floatPrompt 1.8s infinite ease-in-out;
+        }
+        .damage-tag {
+            position: fixed;
+            left: 0;
+            top: 0;
+            pointer-events: none;
+            z-index: 20;
+            font-weight: 900;
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 2px #000;
+            will-change: transform, opacity;
+        }
+    </style>
+</head>
+<body class="text-stone-100">
+
+    <!-- 3D WebGL Canvas Container -->
+    <div id="webgl-container"></div>
+
+    <!-- 2D Projected Floating Damage & Gold Layer -->
+    <div id="floating-layer" class="fixed inset-0 pointer-events-none z-20 overflow-hidden"></div>
+
+    <!-- Top HUD -->
+    <header class="pointer-events-none fixed top-0 left-0 right-0 z-30 safe-top px-2.5 sm:px-5 pb-2 flex flex-col gap-1.5 sm:gap-2.5 max-w-5xl mx-auto">
+        <!-- Telegram / Explorer Profile Banner -->
+        <div class="flex items-center justify-between gap-2">
+            <div id="tgProfilePill" class="pointer-events-auto stone-panel rounded-full px-2.5 sm:px-3 py-1 flex items-center gap-1.5 sm:gap-2 border-sky-400/40">
+                <div id="tgAvatarCircle" class="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-gradient-to-br from-sky-400 to-indigo-600 text-white text-[11px] sm:text-xs font-black flex items-center justify-center shadow">
+                    🧭
+                </div>
+                <span id="tgUserNameDisplay" class="text-[11px] sm:text-sm font-black text-sky-200 tracking-wide truncate max-w-[140px] sm:max-w-[260px]">Explorer</span>
+                <span id="tgVerifiedBadge" class="hidden text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-400/40 px-1.5 py-0.2 rounded-full">TG</span>
+            </div>
+            <div class="stone-panel rounded-full px-2.5 py-0.5 sm:px-3 sm:py-1 text-[10px] sm:text-[11px] font-extrabold text-amber-300/90">
+                ⛏️ Relic Hunt
+            </div>
+            <button id="btnSwitchHero" class="pointer-events-auto stone-panel rounded-full px-2.5 py-0.5 sm:px-3 sm:py-1 text-[10px] sm:text-[11px] font-black text-amber-300 hover:bg-stone-800/90 active:scale-95 transition flex items-center gap-1 border-amber-400/50">
+                <span id="heroBadgeIcon">🧭</span>
+                <span id="heroBadgeName">Explorer</span>
+                <span class="text-amber-400/80">↻</span>
+            </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-1.5 sm:gap-2">
+            <!-- Gold Hoard Counter -->
+            <div id="goldHudBox" class="pointer-events-auto stone-panel rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 flex items-center gap-2 sm:gap-3 shrink-0">
+                <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-br from-amber-300 via-yellow-500 to-amber-700 border-2 border-yellow-200 flex items-center justify-center shadow-md shrink-0">
+                    <div class="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full border border-amber-800/60 bg-amber-300/40"></div>
+                </div>
+                <div>
+                    <div class="text-[9px] sm:text-[10px] uppercase tracking-wider text-amber-300/80 font-extrabold leading-none">Gold</div>
+                    <div id="goldDisplay" class="text-base sm:text-2xl font-black text-amber-300 leading-tight">0</div>
+                </div>
+            </div>
+
+            <!-- Stage & Ruin Wall Title -->
+            <div class="stone-panel rounded-2xl px-2.5 sm:px-6 py-1 sm:py-1.5 text-center border-amber-400/40 min-w-0 flex-1">
+                <div id="stageNumber" class="text-[9px] sm:text-xs uppercase tracking-[0.16em] text-amber-400 font-extrabold">Stage 1</div>
+                <div id="wallName" class="font-display text-xs sm:text-lg font-black text-stone-100 tracking-wide truncate">Weathered Sandstone Ruins</div>
+            </div>
+
+            <!-- Stats & Audio Toggle -->
+            <div class="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <div class="hidden md:flex flex-col items-end stone-panel rounded-xl px-3 py-1.5 text-xs">
+                    <span class="text-stone-400 font-bold">Vaults Looted</span>
+                    <span id="treasuresFoundDisplay" class="font-black text-emerald-400 text-sm">0</span>
+                </div>
+                <button id="muteBtn" aria-label="Toggle Sound" class="stone-panel w-10 h-10 sm:w-11 sm:h-11 rounded-2xl hover:bg-stone-800/90 flex items-center justify-center transition active:scale-95">
+                    <svg id="iconSoundOn" class="w-5 h-5 sm:w-6 sm:h-6 text-amber-300" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>
+                    </svg>
+                    <svg id="iconSoundOff" class="w-5 h-5 sm:w-6 sm:h-6 text-stone-500 hidden" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- High-Durability Wall Health Bar -->
+        <div id="hpBarContainer" class="w-full max-w-lg mx-auto stone-panel rounded-full p-1 sm:p-1.5 transition-opacity duration-300">
+            <div class="relative w-full h-4 sm:h-6 rounded-full bg-stone-950/90 overflow-hidden border border-stone-800">
+                <div id="hpBarFill" class="h-full bg-gradient-to-r from-red-700 via-orange-600 to-amber-500 transition-all duration-100 rounded-full shadow-[0_0_12px_rgba(245,158,11,0.5)]" style="width: 100%;"></div>
+                <div class="absolute inset-0 flex items-center justify-center text-[11px] sm:text-sm font-black tracking-wider text-white drop-shadow-[0_1px_3px_rgba(0,0,0,1)]">
+                    <span id="hpText">500 / 500 HP</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Interactive Center Prompt -->
+    <div id="actionPrompt" class="pointer-events-none fixed inset-x-0 top-[21%] sm:top-[24%] z-30 flex justify-center px-3">
+        <div class="animate-float stone-panel border-amber-400/70 text-amber-200 px-4 py-1.5 sm:px-5 sm:py-2 rounded-full text-[11px] sm:text-sm font-extrabold tracking-wide flex items-center gap-1.5 sm:gap-2 text-center">
+            <span id="promptIcon">⛏️</span>
+            <span id="promptText">Tap anywhere to strike the ancient wall!</span>
+        </div>
+    </div>
+
+    <!-- Bottom Upgrade Shop & Rewarded Ad Dock -->
+    <footer class="pointer-events-none fixed bottom-0 left-0 right-0 z-30 safe-bottom px-2 sm:px-4 pt-1 max-w-4xl mx-auto flex flex-col gap-1.5 sm:gap-2">
+        <!-- Mine View Controls (Hidden when Tasks/Refer/Wallet page is open) -->
+        <div id="mineControls" class="flex flex-col gap-1.5 sm:gap-2">
+            <!-- Rewarded Ad Boosts Bar -->
+            <div class="pointer-events-auto grid grid-cols-2 gap-1.5 sm:gap-3">
+                <!-- Ad 1: Instant Bonus Gold Coins -->
+                <button id="btnAdCoins" class="btn-upgrade stone-panel border-amber-400/60 bg-gradient-to-r from-amber-900/90 via-yellow-800/90 to-amber-900/90 hover:from-amber-800 hover:to-yellow-700 rounded-2xl px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-center justify-between gap-1.5 text-left">
+                    <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                        <span class="text-base sm:text-xl shrink-0">🎬</span>
+                        <div class="min-w-0">
+                            <div class="text-[10px] sm:text-xs font-black text-amber-200 uppercase tracking-wide truncate">Free Coins</div>
+                            <div id="adCoinRewardText" class="text-xs sm:text-sm font-black text-white truncate">+315 Gold</div>
+                        </div>
+                    </div>
+                    <span class="shrink-0 bg-amber-400 text-stone-950 text-[9px] sm:text-xs font-black px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg sm:rounded-xl shadow">AD</span>
+                </button>
+
+                <!-- Ad 2: Continuous Boy Auto-Work Mode -->
+                <button id="btnAdAutoWork" class="btn-upgrade stone-panel border-emerald-400/60 bg-gradient-to-r from-emerald-900/90 via-teal-800/90 to-emerald-900/90 hover:from-emerald-800 hover:to-teal-700 rounded-2xl px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-center justify-between gap-1.5 text-left">
+                    <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                        <span class="text-base sm:text-xl shrink-0">⚡</span>
+                        <div class="min-w-0">
+                            <div class="text-[10px] sm:text-xs font-black text-emerald-200 uppercase tracking-wide truncate">Auto-Work</div>
+                            <div id="adAutoWorkStatusText" class="text-xs sm:text-sm font-black text-white truncate">4 Hours Work</div>
+                        </div>
+                    </div>
+                    <span id="adAutoWorkBadge" class="shrink-0 bg-emerald-400 text-stone-950 text-[9px] sm:text-xs font-black px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg sm:rounded-xl shadow">4H</span>
+                </button>
+            </div>
+
+            <div class="pointer-events-auto stone-panel rounded-2xl sm:rounded-3xl p-1.5 sm:p-2.5">
+                <div class="grid grid-cols-3 gap-1.5 sm:gap-3">
+                    <!-- Upgrade 1: Explorer Tool -->
+                    <button id="btnUpgradeTool" class="btn-upgrade flex flex-col justify-between bg-gradient-to-b from-amber-700 to-amber-900 hover:from-amber-600 hover:to-amber-800 border border-amber-400/40 rounded-xl sm:rounded-2xl p-1.5 sm:p-2.5 text-left">
+                        <div class="flex items-center justify-between w-full">
+                            <span id="toolIcon" class="text-sm sm:text-xl">🔨</span>
+                            <span id="toolLvlBadge" class="text-[9px] sm:text-xs font-black bg-black/45 px-1.5 sm:px-2 py-0.5 rounded-full text-amber-200">Lv.1</span>
+                        </div>
+                        <div class="my-0.5 sm:my-1">
+                            <div id="toolTitle" class="text-[11px] sm:text-sm font-extrabold text-white truncate">Heavy Mallet</div>
+                            <div id="toolStat" class="text-[9px] sm:text-xs text-amber-200/90 font-bold truncate">15 Dmg / Hit</div>
+                        </div>
+                        <div class="w-full bg-black/45 rounded-lg sm:rounded-xl py-1 px-1.5 flex items-center justify-center gap-1 text-[11px] sm:text-sm font-black text-amber-300">
+                            <span class="inline-block w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-gradient-to-br from-amber-300 to-amber-600 border border-yellow-200 shrink-0"></span><span id="toolCost">30</span>
+                        </div>
+                    </button>
+
+                    <!-- Upgrade 2: Demolition Drone -->
+                    <button id="btnUpgradeDrone" class="btn-upgrade flex flex-col justify-between bg-gradient-to-b from-sky-700 to-sky-900 hover:from-sky-600 hover:to-sky-800 border border-sky-400/40 rounded-xl sm:rounded-2xl p-1.5 sm:p-2.5 text-left">
+                        <div class="flex items-center justify-between w-full">
+                            <span class="text-sm sm:text-xl">🧨</span>
+                            <span id="droneLvlBadge" class="text-[9px] sm:text-xs font-black bg-black/45 px-1.5 sm:px-2 py-0.5 rounded-full text-sky-200">Lv.0</span>
+                        </div>
+                        <div class="my-0.5 sm:my-1">
+                            <div class="text-[11px] sm:text-sm font-extrabold text-white truncate">Mining Rig</div>
+                            <div id="droneStat" class="text-[9px] sm:text-xs text-sky-200/90 font-bold truncate">0 Auto DPS</div>
+                        </div>
+                        <div class="w-full bg-black/45 rounded-lg sm:rounded-xl py-1 px-1.5 flex items-center justify-center gap-1 text-[11px] sm:text-sm font-black text-amber-300">
+                            <span class="inline-block w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-gradient-to-br from-amber-300 to-amber-600 border border-yellow-200 shrink-0"></span><span id="droneCost">55</span>
+                        </div>
+                    </button>
+
+                    <!-- Upgrade 3: Relic Luck & Crit -->
+                    <button id="btnUpgradeLuck" class="btn-upgrade flex flex-col justify-between bg-gradient-to-b from-emerald-700 to-emerald-900 hover:from-emerald-600 hover:to-emerald-800 border border-emerald-400/40 rounded-xl sm:rounded-2xl p-1.5 sm:p-2.5 text-left">
+                        <div class="flex items-center justify-between w-full">
+                            <span class="text-sm sm:text-xl">💎</span>
+                            <span id="luckLvlBadge" class="text-[9px] sm:text-xs font-black bg-black/45 px-1.5 sm:px-2 py-0.5 rounded-full text-emerald-200">Lv.1</span>
+                        </div>
+                        <div class="my-0.5 sm:my-1">
+                            <div class="text-[11px] sm:text-sm font-extrabold text-white truncate">Relic Fortune</div>
+                            <div id="luckStat" class="text-[9px] sm:text-xs text-emerald-200/90 font-bold truncate">1.0x Gold</div>
+                        </div>
+                        <div class="w-full bg-black/45 rounded-lg sm:rounded-xl py-1 px-1.5 flex items-center justify-center gap-1 text-[11px] sm:text-sm font-black text-amber-300">
+                            <span class="inline-block w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-gradient-to-br from-amber-300 to-amber-600 border border-yellow-200 shrink-0"></span><span id="luckCost">45</span>
+                        </div>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom App Navigation Tabs: Mine | Tasks | Refer | Wallet -->
+        <nav class="pointer-events-auto stone-panel rounded-2xl p-1 sm:p-1.5 grid grid-cols-4 gap-1 sm:gap-1.5">
+            <button data-tab="mine" class="nav-tab-btn min-h-[44px] py-1.5 px-2 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-black bg-amber-500 text-stone-950 shadow transition">
+                <span class="text-sm sm:text-base">⛏️</span>
+                <span>Mine</span>
+            </button>
+            <button data-tab="tasks" class="nav-tab-btn relative min-h-[44px] py-1.5 px-2 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-extrabold text-stone-300 hover:bg-stone-800/80 transition">
+                <span class="text-sm sm:text-base">📋</span>
+                <span>Tasks</span>
+                <span id="taskBadgeDot" class="hidden absolute top-1.5 right-3 w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+            </button>
+            <button data-tab="refer" class="nav-tab-btn min-h-[44px] py-1.5 px-2 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-extrabold text-stone-300 hover:bg-stone-800/80 transition">
+                <span class="text-sm sm:text-base">🤝</span>
+                <span>Refer</span>
+            </button>
+            <button data-tab="wallet" class="nav-tab-btn min-h-[44px] py-1.5 px-2 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-extrabold text-stone-300 hover:bg-stone-800/80 transition">
+                <span class="text-sm sm:text-base">👛</span>
+                <span>Wallet</span>
+            </button>
+        </nav>
+    </footer>
+
+    <!-- Full-Screen Overlay Pages for Tasks, Refer & Wallet -->
+    <section id="subPageContainer" class="hidden fixed inset-x-0 z-30 overflow-y-auto px-2.5 sm:px-5 max-w-3xl mx-auto">
+        <!-- TASKS PAGE -->
+        <div id="page-tasks" class="hidden flex flex-col gap-3">
+            <div class="stone-panel rounded-3xl p-4 sm:p-5 border-amber-400/40">
+                <div class="flex items-center justify-between mb-3">
+                    <div>
+                        <h2 class="font-display text-lg sm:text-xl font-black text-amber-300">Expedition Tasks</h2>
+                        <p class="text-xs text-stone-400 font-bold">Complete quests and claim bonus gold rewards!</p>
+                    </div>
+                    <span id="tasksCompletedCounter" class="text-xs font-black bg-amber-500/20 text-amber-300 border border-amber-400/40 px-3 py-1 rounded-full">0 / 7 Claimed</span>
+                </div>
+
+                <!-- Add New Custom Task Form -->
+                <div class="bg-stone-950/85 border border-amber-500/30 rounded-2xl p-3 mb-3 flex flex-col sm:flex-row gap-2">
+                    <input id="newTaskTitleInput" type="text" maxlength="36" placeholder="Task name (e.g. Strike 100 Times)" class="flex-1 bg-stone-900 border border-stone-700 focus:border-amber-400 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none" />
+                    <div class="flex gap-2">
+                        <select id="newTaskTypeSelect" class="bg-stone-900 border border-stone-700 rounded-xl px-2.5 py-2 text-xs font-extrabold text-amber-200 outline-none">
+                            <option value="hits">Wall Hits</option>
+                            <option value="walls">Walls Broken</option>
+                            <option value="vaults">Vaults Looted</option>
+                            <option value="upgrades">Upgrades</option>
+                        </select>
+                        <input id="newTaskTargetInput" type="number" min="1" max="10000" value="100" class="w-20 bg-stone-900 border border-stone-700 rounded-xl px-2.5 py-2 text-xs font-black text-white text-center outline-none" />
+                        <button id="btnAddCustomTask" class="btn-upgrade bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs px-3.5 py-2 rounded-xl shrink-0">
+                            + Add Task
+                        </button>
+                    </div>
+                </div>
+
+                <div id="taskListContainer" class="flex flex-col gap-2.5"></div>
+            </div>
+        </div>
+
+        <!-- REFER PAGE -->
+        <div id="page-refer" class="hidden flex flex-col gap-3">
+            <div class="stone-panel rounded-3xl p-4 sm:p-5 border-amber-400/40 flex flex-col gap-4">
+                <div class="text-center">
+                    <div class="text-4xl mb-1">🧭</div>
+                    <h2 class="font-display text-lg sm:text-xl font-black text-amber-300">Invite Fellow Explorers</h2>
+                    <p class="text-xs sm:text-sm text-stone-300 font-bold mt-1">Earn <span class="text-amber-300 font-black">+1,500 Gold</span> for every friend who joins your expedition!</p>
+                    <div id="referredByBanner" class="hidden mt-2 inline-block bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs font-black px-3 py-1 rounded-full">
+                        🎉 Joined via Invite Code: <span id="referredByCodeText"></span> (+1,000 Bonus)
+                    </div>
+                </div>
+
+                <!-- Referral Code Box -->
+                <div class="bg-stone-950/90 border border-stone-800 rounded-2xl p-3 flex flex-col gap-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="text-[10px] uppercase tracking-widest text-stone-400 font-extrabold">Your Telegram Invite Link</div>
+                            <div id="referLinkText" class="text-xs sm:text-sm font-black text-sky-300 truncate">https://t.me/BreakingBrickGameBot/play?startapp=RELIC-8492</div>
+                        </div>
+                        <button id="btnCopyRefer" class="btn-upgrade shrink-0 bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs px-3.5 py-2 rounded-xl">
+                            Copy Link
+                        </button>
+                    </div>
+                    <button id="btnShareTelegram" class="btn-upgrade w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow">
+                        <span>✈️</span>
+                        <span>Share Invite Link in Telegram</span>
+                    </button>
+                </div>
+
+                <!-- Referral Stats -->
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div class="bg-stone-900/80 border border-stone-800 rounded-2xl p-3 text-center">
+                        <div class="text-xs text-stone-400 font-bold">Friends Invited</div>
+                        <div id="referCountText" class="text-xl font-black text-white mt-0.5">0</div>
+                    </div>
+                    <div class="bg-stone-900/80 border border-stone-800 rounded-2xl p-3 text-center">
+                        <div class="text-xs text-stone-400 font-bold">Referral Earnings</div>
+                        <div id="referEarnedText" class="text-xl font-black text-emerald-400 mt-0.5">0</div>
+                    </div>
+                </div>
+
+                <!-- Invited Friends List & Receipt Verification -->
+                <div class="bg-stone-950/85 border border-stone-800 rounded-2xl p-3 flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs uppercase tracking-wider text-amber-300 font-extrabold">Your Invited Friends</span>
+                        <span id="cloudSyncBadge" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">Built-In Sync ●</span>
+                    </div>
+
+                    <!-- Friend Confirmation Receipt Box -->
+                    <div id="myJoinReceiptBox" class="hidden bg-emerald-950/50 border border-emerald-500/40 rounded-xl p-2.5 flex flex-col gap-1.5">
+                        <div class="text-[11px] text-emerald-200 font-bold">Send your Join Receipt to your inviter so they can claim +1,500 Gold:</div>
+                        <div class="flex items-center gap-2">
+                            <code id="myJoinReceiptCode" class="flex-1 bg-stone-950 border border-emerald-500/30 rounded-lg px-2.5 py-1.5 text-xs font-black text-emerald-300 truncate"></code>
+                            <button id="btnSendReceiptTg" class="btn-upgrade shrink-0 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs px-3 py-1.5 rounded-lg">
+                                Send ✈️
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Redeem Friend's Join Receipt -->
+                    <div class="flex gap-1.5">
+                        <input id="redeemReceiptInput" type="text" placeholder="Paste friend's receipt code..." class="flex-1 bg-stone-900 border border-stone-700 focus:border-amber-400 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none" />
+                        <button id="btnRedeemReceipt" class="btn-upgrade shrink-0 bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs px-3.5 py-2 rounded-xl">
+                            Verify
+                        </button>
+                    </div>
+
+                    <div id="invitedFriendsList" class="flex flex-col gap-1.5 max-h-40 overflow-y-auto text-xs">
+                        <div class="text-stone-500 font-bold py-2 text-center">No friends joined yet. Share your link above!</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- WALLET PAGE -->
+        <div id="page-wallet" class="hidden flex flex-col gap-3">
+            <div class="stone-panel rounded-3xl p-4 sm:p-5 border-amber-400/40 flex flex-col gap-3.5">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="font-display text-lg sm:text-xl font-black text-amber-300">Relic Vault Wallet</h2>
+                        <p class="text-xs text-stone-400 font-bold">Connect your TON / Telegram wallet & track payout status</p>
+                    </div>
+                    <span class="text-[10px] sm:text-xs font-black uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/50 px-2.5 py-1 rounded-full">
+                        COMING SOON
+                    </span>
+                </div>
+
+                <!-- Balance Summary -->
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div class="bg-stone-950/90 border border-stone-800 rounded-2xl p-3">
+                        <div class="text-[11px] text-stone-400 font-bold">Available Balance</div>
+                        <div id="walletBalanceText" class="text-base sm:text-lg font-black text-amber-300 mt-0.5">0 Gold</div>
+                    </div>
+                    <div class="bg-stone-950/90 border border-stone-800 rounded-2xl p-3">
+                        <div class="text-[11px] text-stone-400 font-bold">Lifetime Mined</div>
+                        <div id="walletLifetimeText" class="text-base sm:text-lg font-black text-emerald-400 mt-0.5">0 Gold</div>
+                    </div>
+                </div>
+
+                <!-- Real TON Connect + Fallback Wallet Box -->
+                <div class="bg-stone-950/90 border border-sky-500/30 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div class="min-w-0">
+                        <div class="text-[10px] uppercase tracking-wider text-sky-300 font-extrabold">Payout Address (TON / Telegram Wallet)</div>
+                        <div id="connectedWalletAddressText" class="text-xs sm:text-sm font-black text-stone-200 truncate">Not Connected</div>
+                        <div id="tonWalletProviderText" class="text-[10px] text-stone-400 font-bold truncate">Supports Telegram Wallet, Tonkeeper & DeFi</div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <div id="ton-connect-btn-mount"></div>
+                        <button id="btnConnectWallet" class="btn-upgrade shrink-0 bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-black text-xs px-3.5 py-2 rounded-xl">
+                            Connect TON
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 4 Withdrawal Conditions Checklist -->
+                <div class="bg-stone-950/90 border border-stone-800 rounded-2xl p-3 flex flex-col gap-2 text-xs">
+                    <div class="flex items-center justify-between border-b border-stone-800 pb-1.5">
+                        <span class="uppercase tracking-wider text-amber-300 font-extrabold">Withdrawal Requirements</span>
+                        <span class="text-[10px] font-black text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full">COMING SOON</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-stone-300 font-bold">1. Minimum 5 Referrals</span>
+                        <span id="condReferStatus" class="font-black text-rose-400">0 / 5 ❌</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-stone-300 font-bold">2. Connect Wallet</span>
+                        <span id="condWalletStatus" class="font-black text-rose-400">Disconnected ❌</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-stone-300 font-bold">3. Minimum 10K Coins</span>
+                        <span id="condCoinsStatus" class="font-black text-rose-400">0 / 10,000 ❌</span>
+                    </div>
+                    <div class="flex items-center justify-between pt-1">
+                        <span class="text-stone-300 font-bold">4. Network Gas Fee ($0.68)</span>
+                        <button id="btnPayGasFee" class="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-300 font-black text-[11px]">
+                            Pay $0.68 Gas
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Coming Soon Withdraw Button -->
+                <button disabled class="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-600/50 to-orange-600/50 border border-amber-400/40 text-amber-200 font-black text-xs sm:text-sm tracking-wide cursor-not-allowed">
+                    🚀 Withdraw — COMING SOON
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Rewarded Ad Overlay Modal -->
+    <div id="adModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="stone-panel border-amber-400/60 rounded-3xl max-w-md w-full p-5 sm:p-6 text-center flex flex-col gap-4 shadow-2xl">
+            <div class="flex items-center justify-between text-xs font-extrabold uppercase tracking-widest text-stone-400">
+                <span>Sponsored Reward</span>
+                <span id="adTimerBadge" class="bg-amber-500/20 text-amber-300 px-2.5 py-1 rounded-full border border-amber-400/40">5s remaining</span>
+            </div>
+
+            <div class="relative rounded-2xl bg-gradient-to-br from-stone-900 via-amber-950/60 to-stone-900 border border-amber-500/30 p-6 flex flex-col items-center justify-center gap-2 overflow-hidden">
+                <div id="adModalIcon" class="text-5xl animate-bounce">💰</div>
+                <h3 id="adModalTitle" class="font-display text-lg sm:text-xl font-black text-amber-300">Royal Treasure Sponsor</h3>
+                <p id="adModalDesc" class="text-xs sm:text-sm text-stone-300 font-bold">Watch this brief message to unlock your expedition reward!</p>
+            </div>
+
+            <!-- Progress Bar -->
+            <div class="w-full h-3 rounded-full bg-stone-950 overflow-hidden border border-stone-800">
+                <div id="adProgressBar" class="h-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-100" style="width: 0%;"></div>
+            </div>
+
+            <div class="flex gap-2.5">
+                <button id="btnCancelAd" class="flex-1 py-2.5 rounded-2xl bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs sm:text-sm font-extrabold transition">
+                    Close
+                </button>
+                <button id="btnClaimAdReward" disabled class="flex-[2] py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 disabled:opacity-40 text-stone-950 text-xs sm:text-sm font-black shadow-lg transition">
+                    Wait 5s...
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. GAME STATE, HEROES & PERSISTENCE
+        // ==========================================
+        const isMobileDevice = window.innerWidth < 768 || ('ontouchstart' in window);
+        const SAVE_KEY = 'treasure_wall_breaker_save_v3';
+
+        const HERO_PRESETS = [
+            { id: 'explorer', name: 'Explorer', icon: '🧭', tunic: 0xd97706, vest: 0x5c3a21, pants: 0x1e3a5f, hat: 0x92400e, skin: 0xf6c49f, visor: false, plume: false, wizardHat: false },
+            { id: 'cyber',    name: 'Cyber Miner', icon: '🤖', tunic: 0x0284c7, vest: 0x1e293b, pants: 0x0f172a, hat: 0x334155, skin: 0xdbeafe, visor: true,  plume: false, wizardHat: false },
+            { id: 'knight',   name: 'Knight',   icon: '🛡️', tunic: 0x94a3b8, vest: 0xb91c1c, pants: 0x475569, hat: 0x64748b, skin: 0xf6c49f, visor: false, plume: true,  wizardHat: false },
+            { id: 'mage',     name: 'Arcane Mage', icon: '🧙‍♂️', tunic: 0x6d28d9, vest: 0x4c1d95, pants: 0x312e81, hat: 0x5b21b6, skin: 0xfde68a, visor: false, plume: false, wizardHat: true }
+        ];
+
+        const WALL_THEMES = [
+            { name: 'Weathered Sandstone Ruins', color: 0xb88655, trim: 0x7c532c, hpBase: 500 },
+            { name: 'Mossy Temple Masonry', color: 0x6d7d63, trim: 0x3e4a37, hpBase: 1450 },
+            { name: 'Ancient Granite Bastion', color: 0x727885, trim: 0x434852, hpBase: 3600 },
+            { name: 'Obsidian Crypt Barrier', color: 0x3b314a, trim: 0x221b2b, hpBase: 8800 },
+            { name: 'Gilded Pharaoh Vault', color: 0xc29336, trim: 0x785513, hpBase: 21000 }
+        ];
+
+        const state = {
+            gold: 0,
+            totalGoldEarned: 0,
+            stage: 1,
+            wallMaxHp: 500,
+            wallHp: 500,
+            phase: 'wall', // 'wall' | 'treasure' | 'transition'
+            chestClicksRemaining: 0,
+            chestGoldPerClick: 0,
+            treasuresFound: 0,
+            totalHits: 0,
+            adsWatched: 0,
+            toolLevel: 1,
+            droneLevel: 0,
+            luckLevel: 1,
+            heroIndex: 0,
+            activeTab: 'mine',
+            isAdOpen: false,
+            autoWorkTimeRemaining: 0,
+            autoWorkSwingTimer: 0,
+            tgUserName: 'Explorer',
+            tgUserId: '8492',
+            referCode: 'RELIC-8492',
+            referredBy: '',
+            referCount: 0,
+            referEarned: 0,
+            invitedFriends: [],
+            redeemedReceiptIds: [],
+            walletAddress: '',
+            gasPaid: false,
+            tasks: [
+                { id: 't1', title: 'Watch 3 Sponsored Ads', type: 'ads', target: 3, reward: 600, claimed: false },
+                { id: 't2', title: 'Strike Ancient Walls 50 Times', type: 'hits', target: 50, reward: 350, claimed: false },
+                { id: 't3', title: 'Smash Through 3 Walls', type: 'walls', target: 3, reward: 900, claimed: false },
+                { id: 't4', title: 'Loot 3 Hidden Vault Chests', type: 'vaults', target: 3, reward: 1200, claimed: false },
+                { id: 't5', title: 'Upgrade Gear 5 Times', type: 'upgrades', target: 5, reward: 800, claimed: false },
+                { id: 't6', title: 'Invite 1 Explorer Friend', type: 'refers', target: 1, reward: 1500, claimed: false },
+                { id: 't7', title: 'Amass 10,000 Total Gold', type: 'gold', target: 10000, reward: 2500, claimed: false }
+            ],
+            camYaw: 0.42,
+            camPitch: 0.24,
+            shakeIntensity: 0,
+            isSwinging: false,
+            swingTime: 0,
+            celebrateTime: 0,
+            droneTimer: 0,
+            droneLaserTimer: 0,
+            chestOpenProgress: 0,
+            chestBounce: 0
+        };
+
+        function formatNumber(n) {
+            if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+            if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+            if (n >= 1e4) return (n / 1e3).toFixed(1) + 'K';
+            return Math.floor(n).toLocaleString();
+        }
+
+        function getClickDamage() {
+            return Math.floor(15 * Math.pow(1.36, state.toolLevel - 1));
+        }
+
+        function getToolUpgradeCost() {
+            return Math.floor(30 * Math.pow(1.45, state.toolLevel - 1));
+        }
+
+        function getDroneDps() {
+            if (state.droneLevel === 0) return 0;
+            return Math.floor(14 * Math.pow(1.42, state.droneLevel - 1));
+        }
+
+        function getDroneUpgradeCost() {
+            return Math.floor(55 * Math.pow(1.5, state.droneLevel));
+        }
+
+        function getGoldMultiplier() {
+            return 1 + (state.luckLevel - 1) * 0.28;
+        }
+
+        function getCritChance() {
+            return Math.min(0.65, 0.08 + (state.luckLevel - 1) * 0.04);
+        }
+
+        function getLuckUpgradeCost() {
+            return Math.floor(45 * Math.pow(1.48, state.luckLevel - 1));
+        }
+
+        function getAdCoinReward() {
+            return Math.max(315, Math.floor((140 + state.stage * 175) * getGoldMultiplier()));
+        }
+
+        function addGold(amount) {
+            state.gold += amount;
+            state.totalGoldEarned += amount;
+        }
+
+        function triggerHaptic(type = 'light') {
+            try {
+                const hf = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.HapticFeedback;
+                if (!hf) return;
+                if (type === 'success' || type === 'warning' || type === 'error') {
+                    hf.notificationOccurred(type);
+                } else {
+                    hf.impactOccurred(type);
+                }
+            } catch (e) {}
+        }
+
+        function saveGameState() {
+            try {
+                const payload = {
+                    gold: state.gold,
+                    totalGoldEarned: state.totalGoldEarned,
+                    stage: state.stage,
+                    wallMaxHp: state.wallMaxHp,
+                    wallHp: state.wallHp,
+                    treasuresFound: state.treasuresFound,
+                    totalHits: state.totalHits,
+                    adsWatched: state.adsWatched,
+                    toolLevel: state.toolLevel,
+                    droneLevel: state.droneLevel,
+                    luckLevel: state.luckLevel,
+                    heroIndex: state.heroIndex,
+                    autoWorkTimeRemaining: state.autoWorkTimeRemaining,
+                    referredBy: state.referredBy,
+                    referCount: state.referCount,
+                    referEarned: state.referEarned,
+                    invitedFriends: state.invitedFriends,
+                    redeemedReceiptIds: state.redeemedReceiptIds,
+                    walletAddress: state.walletAddress,
+                    gasPaid: state.gasPaid,
+                    tasks: state.tasks
+                };
+                localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+            } catch (e) {}
+        }
+
+        function loadGameState() {
+            try {
+                const raw = localStorage.getItem(SAVE_KEY);
+                if (!raw) return;
+                const saved = JSON.parse(raw);
+                Object.assign(state, saved);
+                if (state.wallHp <= 0) state.wallHp = state.wallMaxHp;
+            } catch (e) {}
+        }
+
+        // ==========================================
+        // 2. PROCEDURAL WEB AUDIO SYNTHESIZER
+        // ==========================================
+        const audio = {
+            ctx: null,
+            muted: false,
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) this.ctx = new AudioCtx();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            },
+            playHit(isCrit) {
+                if (this.muted) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = isCrit ? 'sawtooth' : 'triangle';
+                osc.frequency.setValueAtTime(isCrit ? 220 : 145, now);
+                osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+                gain.gain.setValueAtTime(isCrit ? 0.24 : 0.16, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.13);
+            },
+            playWallBreak() {
+                if (this.muted) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                [110, 82, 55].forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.04);
+                    osc.frequency.exponentialRampToValueAtTime(28, now + 0.38);
+                    gain.gain.setValueAtTime(0.2, now + idx * 0.04);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + idx * 0.04);
+                    osc.stop(now + 0.42);
+                });
+            },
+            playCoinBurst() {
+                if (this.muted) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                [880, 1174, 1567].forEach((freq, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + i * 0.045);
+                    gain.gain.setValueAtTime(0.14, now + i * 0.045);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.22);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + i * 0.045);
+                    osc.stop(now + i * 0.045 + 0.24);
+                });
+            },
+            playUpgrade() {
+                if (this.muted) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                [440, 554, 659, 880].forEach((freq, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now + i * 0.04);
+                    gain.gain.setValueAtTime(0.14, now + i * 0.04);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.04 + 0.16);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + i * 0.04);
+                    osc.stop(now + i * 0.04 + 0.18);
+                });
+            }
+        };
+
+        document.getElementById('muteBtn').addEventListener('click', () => {
+            audio.muted = !audio.muted;
+            document.getElementById('iconSoundOn').classList.toggle('hidden', audio.muted);
+            document.getElementById('iconSoundOff').classList.toggle('hidden', !audio.muted);
+        });
+
+        // ==========================================
+        // 3. THREE.JS 3D CAVERN, LIGHTING & HERO SCENE
+        // ==========================================
+        const container = document.getElementById('webgl-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0c0a12);
+        scene.fog = new THREE.FogExp2(0x0c0a12, 0.055);
+
+        const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 60);
+        const renderer = new THREE.WebGLRenderer({ antialias: !isMobileDevice, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.5 : 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        // Cavern Lighting
+        const hemiLight = new THREE.HemisphereLight(0xffedd5, 0x1c1917, 0.85);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfef3c7, 1.15);
+        dirLight.position.set(4, 7, 5);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.set(isMobileDevice ? 512 : 1024, isMobileDevice ? 512 : 1024);
+        scene.add(dirLight);
+
+        const torchLeft = new THREE.PointLight(0xff8c24, 2.1, 9);
+        torchLeft.position.set(-2.3, 2.2, 1.5);
+        scene.add(torchLeft);
+
+        const torchRight = new THREE.PointLight(0xff8c24, 2.1, 9);
+        torchRight.position.set(2.3, 2.2, 1.5);
+        scene.add(torchRight);
+
+        const vaultGlowLight = new THREE.PointLight(0x34d399, 2.4, 7);
+        vaultGlowLight.position.set(0, 1.1, -0.5);
+        scene.add(vaultGlowLight);
+
+        // Cavern Floor & Pillars
+        const floorMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(8, 8, 0.4, 24),
+            new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.92 })
+        );
+        floorMesh.position.y = -0.2;
+        floorMesh.receiveShadow = true;
+        scene.add(floorMesh);
+
+        function createTorchPillar(x) {
+            const group = new THREE.Group();
+            const pillar = new THREE.Mesh(
+                new THREE.BoxGeometry(0.45, 2.5, 0.45),
+                new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.85 })
+            );
+            pillar.position.y = 1.25;
+            group.add(pillar);
+
+            const flame = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.16, 1),
+                new THREE.MeshBasicMaterial({ color: 0xffa726 })
+            );
+            flame.position.y = 2.65;
+            group.add(flame);
+            group.position.set(x, 0, 1.4);
+            scene.add(group);
+            return flame;
+        }
+        const leftFlame = createTorchPillar(-2.35);
+        const rightFlame = createTorchPillar(2.35);
+
+        // ==========================================
+        // 4. ARTICULATED 3D HERO CHARACTER & SWITCHER
+        // ==========================================
+        const boyGroup = new THREE.Group();
+        boyGroup.position.set(-0.72, 0, 1.38);
+        boyGroup.rotation.y = 0.52;
+        scene.add(boyGroup);
+
+        const matSkin = new THREE.MeshStandardMaterial({ color: 0xf6c49f, roughness: 0.65 });
+        const matTunic = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 });
+        const matVest = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.8 });
+        const matPants = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.8 });
+        const matHat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 });
+
+        const legL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.48, 0.18), matPants);
+        legL.position.set(-0.11, 0.24, 0);
+        boyGroup.add(legL);
+
+        const legR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.48, 0.18), matPants);
+        legR.position.set(0.11, 0.24, 0);
+        boyGroup.add(legR);
+
+        const torsoGroup = new THREE.Group();
+        torsoGroup.position.y = 0.62;
+        boyGroup.add(torsoGroup);
+
+        const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.56, 0.28), matTunic);
+        bodyMesh.position.y = 0.24;
+        bodyMesh.castShadow = true;
+        torsoGroup.add(bodyMesh);
+
+        const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.18), matVest);
+        backpack.position.set(0, 0.26, -0.2);
+        torsoGroup.add(backpack);
+
+        const headGroup = new THREE.Group();
+        headGroup.position.y = 0.72;
+        torsoGroup.add(headGroup);
+
+        const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 16), matSkin);
+        headGroup.add(headMesh);
+
+        const visorMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.36, 0.11, 0.16),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+        );
+        visorMesh.position.set(0, 0.02, 0.16);
+        visorMesh.visible = false;
+        headGroup.add(visorMesh);
+
+        const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.04, 16), matHat);
+        hatBrim.position.y = 0.16;
+        headGroup.add(hatBrim);
+
+        const hatCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.21, 0.18, 16), matHat);
+        hatCrown.position.y = 0.25;
+        headGroup.add(hatCrown);
+
+        const wizardCone = new THREE.Mesh(
+            new THREE.ConeGeometry(0.24, 0.45, 16),
+            new THREE.MeshStandardMaterial({ color: 0x5b21b6, roughness: 0.6 })
+        );
+        wizardCone.position.y = 0.36;
+        wizardCone.visible = false;
+        headGroup.add(wizardCone);
+
+        const knightPlume = new THREE.Mesh(
+            new THREE.BoxGeometry(0.06, 0.22, 0.26),
+            new THREE.MeshStandardMaterial({ color: 0xdc2626 })
+        );
+        knightPlume.position.set(0, 0.32, -0.02);
+        knightPlume.visible = false;
+        headGroup.add(knightPlume);
+
+        const headlamp = new THREE.Mesh(
+            new THREE.SphereGeometry(0.055, 10, 10),
+            new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        );
+        headlamp.position.set(0, 0.23, 0.2);
+        headGroup.add(headlamp);
+
+        // Auto-work glowing ring around hero
+        const autoAuraRing = new THREE.Mesh(
+            new THREE.RingGeometry(0.42, 0.52, 24),
+            new THREE.MeshBasicMaterial({ color: 0x34d399, side: THREE.DoubleSide })
+        );
+        autoAuraRing.rotation.x = -Math.PI / 2;
+        autoAuraRing.position.y = 0.03;
+        autoAuraRing.visible = false;
+        boyGroup.add(autoAuraRing);
+
+        // Swinging Arm & Tool Pivot
+        const rightArmPivot = new THREE.Group();
+        rightArmPivot.position.set(0.28, 0.46, 0);
+        torsoGroup.add(rightArmPivot);
+
+        const armMesh = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.42, 0.13), matSkin);
+        armMesh.position.y = -0.18;
+        rightArmPivot.add(armMesh);
+
+        const toolHolder = new THREE.Group();
+        toolHolder.position.set(0, -0.36, 0.1);
+        rightArmPivot.add(toolHolder);
+
+        function rebuildBoyTool() {
+            while (toolHolder.children.length) toolHolder.remove(toolHolder.children[0]);
+            const handle = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.03, 0.03, 0.78, 8),
+                new THREE.MeshStandardMaterial({ color: 0x78350f })
+            );
+            handle.rotation.x = Math.PI / 2;
+            handle.position.z = 0.25;
+            toolHolder.add(handle);
+
+            const headColor = state.toolLevel >= 8 ? 0x38bdf8 : state.toolLevel >= 4 ? 0xfbbf24 : 0x9ca3af;
+            const hammerHead = new THREE.Mesh(
+                new THREE.BoxGeometry(0.32, 0.16, 0.16),
+                new THREE.MeshStandardMaterial({ color: headColor, metalness: 0.65, roughness: 0.25 })
+            );
+            hammerHead.position.z = 0.58;
+            toolHolder.add(hammerHead);
+        }
+
+        function applyHeroAppearance(index) {
+            const hero = HERO_PRESETS[index % HERO_PRESETS.length];
+            matTunic.color.setHex(hero.tunic);
+            matVest.color.setHex(hero.vest);
+            matPants.color.setHex(hero.pants);
+            matHat.color.setHex(hero.hat);
+            matSkin.color.setHex(hero.skin);
+            visorMesh.visible = hero.visor;
+            knightPlume.visible = hero.plume;
+            wizardCone.visible = hero.wizardHat;
+            hatCrown.visible = !hero.wizardHat;
+            document.getElementById('heroBadgeIcon').textContent = hero.icon;
+            document.getElementById('heroBadgeName').textContent = hero.name;
+        }
+
+        document.getElementById('btnSwitchHero').addEventListener('click', () => {
+            state.heroIndex = (state.heroIndex + 1) % HERO_PRESETS.length;
+            applyHeroAppearance(state.heroIndex);
+            audio.playUpgrade();
+            triggerHaptic('light');
+            saveGameState();
+        });
+
+        // Floating Mining Drone
+        const droneGroup = new THREE.Group();
+        droneGroup.position.set(1.05, 2.25, 0.95);
+        droneGroup.visible = false;
+        scene.add(droneGroup);
+
+        const droneBody = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.22, 1),
+            new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.7, roughness: 0.2 })
+        );
+        droneGroup.add(droneBody);
+
+        const laserGeo = new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(1.05, 2.25, 0.95),
+            new THREE.Vector3(0, 1.15, 0.15)
+        ]);
+        const laserLine = new THREE.Line(
+            laserGeo,
+            new THREE.LineBasicMaterial({ color: 0x38bdf8 })
+        );
+        laserLine.visible = false;
+        scene.add(laserLine);
+
+        // ==========================================
+        // 5. ANCIENT WALL BRICKS & TREASURE CHEST
+        // ==========================================
+        const wallGroup = new THREE.Group();
+        scene.add(wallGroup);
+        let wallBricks = [];
+
+        const chestGroup = new THREE.Group();
+        chestGroup.position.set(0.15, 0, 0.05);
+        chestGroup.visible = false;
+        scene.add(chestGroup);
+
+        const chestBase = new THREE.Mesh(
+            new THREE.BoxGeometry(0.95, 0.52, 0.65),
+            new THREE.MeshStandardMaterial({ color: 0x5c2d16, roughness: 0.6 })
+        );
+        chestBase.position.y = 0.26;
+        chestGroup.add(chestBase);
+
+        const chestGoldTrim = new THREE.Mesh(
+            new THREE.BoxGeometry(1.0, 0.1, 0.7),
+            new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.75, roughness: 0.25 })
+        );
+        chestGoldTrim.position.y = 0.48;
+        chestGroup.add(chestGoldTrim);
+
+        const chestLidPivot = new THREE.Group();
+        chestLidPivot.position.set(0, 0.52, -0.32);
+        chestGroup.add(chestLidPivot);
+
+        const chestLid = new THREE.Mesh(
+            new THREE.BoxGeometry(0.96, 0.24, 0.66),
+            new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.55 })
+        );
+        chestLid.position.set(0, 0.12, 0.32);
+        chestLidPivot.add(chestLid);
+
+        const chestCoreGem = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.22, 0),
+            new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.8 })
+        );
+        chestCoreGem.position.set(0, 0.72, 0);
+        chestGroup.add(chestCoreGem);
+
+        function build3DWall(stageNum) {
+            while (wallGroup.children.length) wallGroup.remove(wallGroup.children[0]);
+            wallBricks = [];
+            chestGroup.visible = false;
+
+            const theme = WALL_THEMES[(stageNum - 1) % WALL_THEMES.length];
+            const rows = 5;
+            const cols = 4;
+            const brickW = 0.56;
+            const brickH = 0.42;
+            const brickD = 0.48;
+
+            const matA = new THREE.MeshStandardMaterial({ color: theme.color, roughness: 0.85 });
+            const matB = new THREE.MeshStandardMaterial({ color: theme.trim, roughness: 0.88 });
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const offset = (r % 2 === 0 ? -0.08 : 0.08);
+                    const mesh = new THREE.Mesh(
+                        new THREE.BoxGeometry(brickW - 0.03, brickH - 0.03, brickD),
+                        (r + c) % 2 === 0 ? matA : matB
+                    );
+                    mesh.position.set(
+                        (c - (cols - 1) / 2) * brickW + offset + 0.18,
+                        r * brickH + brickH / 2,
+                        0
+                    );
+                    mesh.castShadow = true;
+                    mesh.receiveShadow = true;
+                    wallGroup.add(mesh);
+                    wallBricks.push({ mesh, hpThreshold: ((r * cols + c + 1) / (rows * cols)) });
+                }
+            }
+
+            state.phase = 'wall';
+            state.wallMaxHp = Math.floor(theme.hpBase * Math.pow(1.48, Math.floor((stageNum - 1) / WALL_THEMES.length)));
+            if (state.wallHp <= 0 || state.wallHp > state.wallMaxHp) {
+                state.wallHp = state.wallMaxHp;
+            }
+            updateHUD();
+        }
+
+        // ==========================================
+        // 6. PARTICLES, FLOATING TAGS, COMBAT & LOOT
+        // ==========================================
+        const fallingDebris = [];
+        const flyingCoins3D = [];
+        const floatingLayer = document.getElementById('floating-layer');
+
+        const sharedCoinGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.035, 12);
+        const sharedCoinMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.8, roughness: 0.2 });
+
+        function spawnDebrisBurst(origin, count = 6) {
+            const theme = WALL_THEMES[(state.stage - 1) % WALL_THEMES.length];
+            const geo = new THREE.BoxGeometry(0.16, 0.13, 0.16);
+            const mat = new THREE.MeshStandardMaterial({ color: theme.color, roughness: 0.9 });
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(geo, mat);
+                m.position.copy(origin);
+                scene.add(m);
+                fallingDebris.push({
+                    mesh: m,
+                    vx: (Math.random() - 0.5) * 3.8,
+                    vy: 1.8 + Math.random() * 3.2,
+                    vz: 0.6 + Math.random() * 2.5,
+                    rx: (Math.random() - 0.5) * 10,
+                    ry: (Math.random() - 0.5) * 10,
+                    life: 0.75
+                });
+            }
+        }
+
+        function spawnCoinFountain(count = 8) {
+            for (let i = 0; i < count; i++) {
+                const coin = new THREE.Mesh(sharedCoinGeo, sharedCoinMat);
+                coin.rotation.x = Math.PI / 2;
+                coin.position.set(0.15, 0.85, 0.15);
+                scene.add(coin);
+                flyingCoins3D.push({
+                    mesh: coin,
+                    vx: (Math.random() - 0.5) * 3.4,
+                    vy: 2.8 + Math.random() * 3.4,
+                    vz: (Math.random() - 0.3) * 2.8,
+                    life: 0.95
+                });
+            }
+        }
+
+        function spawnFloatingTag(text, worldPos, color = '#fde047', scale = 1) {
+            const vec = worldPos.clone().project(camera);
+            const x = (vec.x * 0.5 + 0.5) * window.innerWidth;
+            const y = (-vec.y * 0.5 + 0.5) * window.innerHeight;
+
+            const el = document.createElement('div');
+            el.className = 'damage-tag';
+            el.textContent = text;
+            el.style.color = color;
+            el.style.fontSize = `${Math.round(16 * scale)}px`;
+            el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+            floatingLayer.appendChild(el);
+
+            let t = 0;
+            function stepTag() {
+                t += 0.032;
+                if (t >= 1) {
+                    el.remove();
+                    return;
+                }
+                el.style.opacity = String(1 - t);
+                el.style.transform = `translate3d(${x}px, ${y - t * 58}px, 0) scale(${1 + Math.sin(t * Math.PI) * 0.18})`;
+                requestAnimationFrame(stepTag);
+            }
+            requestAnimationFrame(stepTag);
+        }
+
+        function damageWall(amount, isCrit = false, isDrone = false) {
+            if (state.phase !== 'wall') return;
+            state.wallHp = Math.max(0, state.wallHp - amount);
+
+            const hitPos = new THREE.Vector3(0.15 + (Math.random() - 0.5) * 0.6, 1.0 + Math.random() * 0.6, 0.35);
+            spawnFloatingTag(
+                isCrit ? `CRIT -${formatNumber(amount)}!` : `-${formatNumber(amount)}`,
+                hitPos,
+                isCrit ? '#fde047' : isDrone ? '#38bdf8' : '#ffffff',
+                isCrit ? 1.35 : 1.0
+            );
+
+            // Hide bricks proportionally as wall HP drops
+            const hpRatio = state.wallHp / state.wallMaxHp;
+            for (const b of wallBricks) {
+                if (b.mesh.visible && hpRatio < b.hpThreshold - 0.12) {
+                    b.mesh.visible = false;
+                    spawnDebrisBurst(b.mesh.position, 2);
+                }
+            }
+
+            if (state.wallHp <= 0) {
+                onWallDestroyed();
+            }
+            updateHUD();
+        }
+
+        function onWallDestroyed() {
+            state.phase = 'treasure';
+            while (wallGroup.children.length) wallGroup.remove(wallGroup.children[0]);
+            spawnDebrisBurst(new THREE.Vector3(0.15, 1.0, 0), 16);
+
+            chestGroup.visible = true;
+            state.chestOpenProgress = 0;
+            state.chestClicksRemaining = 5;
+            state.chestGoldPerClick = Math.max(25, Math.floor((45 + state.stage * 55) * getGoldMultiplier()));
+            state.shakeIntensity = 0.25;
+            state.celebrateTime = 0.8;
+
+            audio.playWallBreak();
+            triggerHaptic('success');
+            updateHUD();
+        }
+
+        function strikeWall(isAuto = false) {
+            if (state.phase !== 'wall') return;
+            state.isSwinging = true;
+            state.swingTime = 0;
+            state.totalHits++;
+
+            const isCrit = Math.random() < getCritChance();
+            const dmg = Math.floor(getClickDamage() * (isCrit ? 2.4 : 1));
+            state.shakeIntensity = isCrit ? 0.16 : 0.08;
+
+            spawnDebrisBurst(new THREE.Vector3(0.15, 1.1, 0.25), isCrit ? 5 : 2);
+            audio.playHit(isCrit);
+            if (!isAuto) triggerHaptic(isCrit ? 'medium' : 'light');
+
+            damageWall(dmg, isCrit, false);
+        }
+
+        function lootTreasureChest() {
+            if (state.phase !== 'treasure') return;
+            state.chestClicksRemaining--;
+            state.chestOpenProgress = Math.min(1, state.chestOpenProgress + 0.25);
+            state.chestBounce = 1;
+
+            const reward = state.chestGoldPerClick;
+            addGold(reward);
+            spawnCoinFountain(6);
+            spawnFloatingTag(`+${formatNumber(reward)} Gold`, new THREE.Vector3(0.15, 1.1, 0.2), '#fbbf24', 1.25);
+            audio.playCoinBurst();
+            triggerHaptic('medium');
+
+            if (state.chestClicksRemaining <= 0) {
+                state.phase = 'transition';
+                state.treasuresFound++;
+                state.stage++;
+                state.wallHp = 0;
+                saveGameState();
+                setTimeout(() => {
+                    build3DWall(state.stage);
+                }, 650);
+            }
+            updateHUD();
+        }
+
+        // ==========================================
+        // 7. UPGRADES & NAVIGATION TABS
+        // ==========================================
+        function getTotalUpgradesBought() {
+            return (state.toolLevel - 1) + state.droneLevel + (state.luckLevel - 1);
+        }
+
+        document.getElementById('btnUpgradeTool').addEventListener('click', () => {
+            const cost = getToolUpgradeCost();
+            if (state.gold < cost) return;
+            state.gold -= cost;
+            state.toolLevel++;
+            rebuildBoyTool();
+            audio.playUpgrade();
+            triggerHaptic('success');
+            saveGameState();
+            updateHUD();
+        });
+
+        document.getElementById('btnUpgradeDrone').addEventListener('click', () => {
+            const cost = getDroneUpgradeCost();
+            if (state.gold < cost) return;
+            state.gold -= cost;
+            state.droneLevel++;
+            audio.playUpgrade();
+            triggerHaptic('success');
+            saveGameState();
+            updateHUD();
+        });
+
+        document.getElementById('btnUpgradeLuck').addEventListener('click', () => {
+            const cost = getLuckUpgradeCost();
+            if (state.gold < cost) return;
+            state.gold -= cost;
+            state.luckLevel++;
+            audio.playUpgrade();
+            triggerHaptic('success');
+            saveGameState();
+            updateHUD();
+        });
+
+        function switchTab(tabName) {
+            state.activeTab = tabName;
+            const subContainer = document.getElementById('subPageContainer');
+            const mineControls = document.getElementById('mineControls');
+            const actionPrompt = document.getElementById('actionPrompt');
+
+            document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
+                const active = btn.dataset.tab === tabName;
+                btn.classList.toggle('bg-amber-500', active);
+                btn.classList.toggle('text-stone-950', active);
+                btn.classList.toggle('font-black', active);
+                btn.classList.toggle('text-stone-300', !active);
+            });
+
+            if (tabName === 'mine') {
+                subContainer.classList.add('hidden');
+                mineControls.classList.remove('hidden');
+                actionPrompt.classList.remove('hidden');
+            } else {
+                subContainer.classList.remove('hidden');
+                mineControls.classList.add('hidden');
+                actionPrompt.classList.add('hidden');
+                ['tasks', 'refer', 'wallet'].forEach((p) => {
+                    document.getElementById(`page-${p}`).classList.toggle('hidden', p !== tabName);
+                });
+                if (tabName === 'tasks') renderTasksPage();
+                if (tabName === 'refer') renderReferPage();
+                if (tabName === 'wallet') renderWalletPage();
+            }
+        }
+
+        document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
+            btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+        });
+
+        function updateHUD() {
+            document.getElementById('goldDisplay').textContent = formatNumber(state.gold);
+            document.getElementById('stageNumber').textContent = `Stage ${state.stage}`;
+            const theme = WALL_THEMES[(state.stage - 1) % WALL_THEMES.length];
+            document.getElementById('wallName').textContent = theme.name;
+            document.getElementById('treasuresFoundDisplay').textContent = formatNumber(state.treasuresFound);
+
+            const hpPct = state.phase === 'wall' ? Math.max(0, (state.wallHp / state.wallMaxHp) * 100) : 0;
+            document.getElementById('hpBarFill').style.width = `${hpPct}%`;
+            document.getElementById('hpText').textContent = state.phase === 'wall'
+                ? `${formatNumber(state.wallHp)} / ${formatNumber(state.wallMaxHp)} HP`
+                : 'VAULT UNLOCKED! TAP CHEST!';
+
+            document.getElementById('promptIcon').textContent = state.phase === 'treasure' ? '💎' : '⛏️';
+            document.getElementById('promptText').textContent = state.phase === 'treasure'
+                ? `Tap chest to loot! (${state.chestClicksRemaining} left)`
+                : 'Tap anywhere to strike the ancient wall!';
+
+            // Ad buttons
+            document.getElementById('adCoinRewardText').textContent = `+${formatNumber(getAdCoinReward())} Gold`;
+            if (state.autoWorkTimeRemaining > 0) {
+                const hrs = Math.floor(state.autoWorkTimeRemaining / 3600);
+                const mins = Math.floor((state.autoWorkTimeRemaining % 3600) / 60);
+                document.getElementById('adAutoWorkStatusText').textContent = `${hrs}h ${mins}m Active`;
+                document.getElementById('adAutoWorkBadge').textContent = 'ON';
+            } else {
+                document.getElementById('adAutoWorkStatusText').textContent = '4 Hours Work';
+                document.getElementById('adAutoWorkBadge').textContent = '4H';
+            }
+
+            // Upgrade buttons
+            const toolCost = getToolUpgradeCost();
+            document.getElementById('toolLvlBadge').textContent = `Lv.${state.toolLevel}`;
+            document.getElementById('toolStat').textContent = `${formatNumber(getClickDamage())} Dmg / Hit`;
+            document.getElementById('toolCost').textContent = formatNumber(toolCost);
+            document.getElementById('btnUpgradeTool').disabled = state.gold < toolCost;
+
+            const droneCost = getDroneUpgradeCost();
+            droneGroup.visible = state.droneLevel > 0;
+            document.getElementById('droneLvlBadge').textContent = `Lv.${state.droneLevel}`;
+            document.getElementById('droneStat').textContent = `${formatNumber(getDroneDps())} Auto DPS`;
+            document.getElementById('droneCost').textContent = formatNumber(droneCost);
+            document.getElementById('btnUpgradeDrone').disabled = state.gold < droneCost;
+
+            const luckCost = getLuckUpgradeCost();
+            document.getElementById('luckLvlBadge').textContent = `Lv.${state.luckLevel}`;
+            document.getElementById('luckStat').textContent = `${getGoldMultiplier().toFixed(1)}x Gold`;
+            document.getElementById('luckCost').textContent = formatNumber(luckCost);
+            document.getElementById('btnUpgradeLuck').disabled = state.gold < luckCost;
+
+            // Check claimable task badge
+            const hasReadyTask = state.tasks.some((t) => !t.claimed && getTaskProgress(t) >= t.target);
+            document.getElementById('taskBadgeDot').classList.toggle('hidden', !hasReadyTask);
+        }
+
+        // ==========================================
+        // 8. TASKS PAGE LOGIC
+        // ==========================================
+        function getTaskProgress(task) {
+            switch (task.type) {
+                case 'ads': return state.adsWatched;
+                case 'hits': return state.totalHits;
+                case 'walls': return Math.max(0, state.stage - 1);
+                case 'vaults': return state.treasuresFound;
+                case 'upgrades': return getTotalUpgradesBought();
+                case 'refers': return state.referCount;
+                case 'gold': return state.totalGoldEarned;
+                default: return 0;
+            }
+        }
+
+        function renderTasksPage() {
+            const containerEl = document.getElementById('taskListContainer');
+            const claimedCount = state.tasks.filter((t) => t.claimed).length;
+            document.getElementById('tasksCompletedCounter').textContent = `${claimedCount} / ${state.tasks.length} Claimed`;
+
+            containerEl.innerHTML = '';
+            state.tasks.forEach((task) => {
+                const prog = Math.min(task.target, getTaskProgress(task));
+                const ready = !task.claimed && prog >= task.target;
+
+                const row = document.createElement('div');
+                row.className = 'bg-stone-950/90 border border-stone-800 rounded-2xl p-3 flex items-center justify-between gap-2.5';
+                row.innerHTML = `
+                    <div class="min-w-0 flex-1">
+                        <div class="text-xs sm:text-sm font-black text-stone-100 truncate">${task.title}</div>
+                        <div class="text-[11px] font-bold text-stone-400 mt-0.5">${formatNumber(prog)} / ${formatNumber(task.target)} • <span class="text-amber-300">+${formatNumber(task.reward)} Gold</span></div>
+                    </div>
+                    <button ${task.claimed || !ready ? 'disabled' : ''} class="btn-upgrade shrink-0 px-3.5 py-2 rounded-xl text-xs font-black ${
+                        task.claimed
+                            ? 'bg-stone-800 text-stone-500'
+                            : ready
+                                ? 'bg-emerald-500 text-stone-950'
+                                : 'bg-stone-800 text-stone-400'
+                    }">
+                        ${task.claimed ? 'Claimed ✓' : ready ? 'Claim' : 'In Progress'}
+                    </button>
+                `;
+                const btn = row.querySelector('button');
+                if (ready) {
+                    btn.addEventListener('click', () => {
+                        task.claimed = true;
+                        addGold(task.reward);
+                        audio.playCoinBurst();
+                        triggerHaptic('success');
+                        saveGameState();
+                        updateHUD();
+                        renderTasksPage();
+                    });
+                }
+                containerEl.appendChild(row);
+            });
+        }
+
+        document.getElementById('btnAddCustomTask').addEventListener('click', () => {
+            const title = document.getElementById('newTaskTitleInput').value.trim();
+            const type = document.getElementById('newTaskTypeSelect').value;
+            const target = Math.max(1, parseInt(document.getElementById('newTaskTargetInput').value, 10) || 50);
+            if (!title) return;
+            state.tasks.unshift({
+                id: 'custom-' + Date.now(),
+                title,
+                type,
+                target,
+                reward: Math.max(250, target * 5),
+                claimed: false
+            });
+            document.getElementById('newTaskTitleInput').value = '';
+            saveGameState();
+            renderTasksPage();
+        });
+
+        // ==========================================
+        // 9. REFERRALS & BUILT-IN RECEIPT VERIFICATION
+        // ==========================================
+        function getReferralShareUrl() {
+            return `https://t.me/BreakingBrickGameBot/play?startapp=${encodeURIComponent(state.referCode)}`;
+        }
+
+        function buildJoinReceiptCode() {
+            const payload = `${state.referredBy}|${state.tgUserId}|${state.tgUserName}`;
+            const encoded = btoa(unescape(encodeURIComponent(payload))).replace(/=+$/, '');
+            return `JOIN-${encoded}`;
+        }
+
+        function copyTextFallback(text) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+        }
+
+        function renderReferPage() {
+            document.getElementById('referLinkText').textContent = getReferralShareUrl();
+            document.getElementById('referCountText').textContent = formatNumber(state.referCount);
+            document.getElementById('referEarnedText').textContent = `${formatNumber(state.referEarned)} Gold`;
+
+            const listEl = document.getElementById('invitedFriendsList');
+            if (!state.invitedFriends || state.invitedFriends.length === 0) {
+                listEl.innerHTML = '<div class="text-stone-500 font-bold py-2 text-center">No friends joined yet. Share your link above!</div>';
+            } else {
+                listEl.innerHTML = state.invitedFriends.map((f) => `
+                    <div class="bg-stone-900/90 border border-stone-800 rounded-xl px-3 py-2 flex items-center justify-between">
+                        <span class="font-black text-stone-200">🧭 ${f.name}</span>
+                        <span class="font-black text-emerald-400">+1,500 Gold ✓</span>
+                    </div>
+                `).join('');
+            }
+        }
+
+        document.getElementById('btnCopyRefer').addEventListener('click', () => {
+            copyTextFallback(getReferralShareUrl());
+            const btn = document.getElementById('btnCopyRefer');
+            btn.textContent = 'Copied ✓';
+            triggerHaptic('light');
+            setTimeout(() => { btn.textContent = 'Copy Link'; }, 1800);
+        });
+
+        document.getElementById('btnShareTelegram').addEventListener('click', () => {
+            const shareUrl = getReferralShareUrl();
+            const text = encodeURIComponent('⛏️ Smash ancient walls & hunt gold with me in Treasure Wall Breaker 3D! Get +1,000 Bonus Gold:');
+            const tgShare = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${text}`;
+            const tg = window.Telegram && window.Telegram.WebApp;
+            if (tg && typeof tg.openTelegramLink === 'function') {
+                tg.openTelegramLink(tgShare);
+            } else {
+                window.open(tgShare, '_blank');
+            }
+        });
+
+        document.getElementById('btnSendReceiptTg').addEventListener('click', () => {
+            const code = buildJoinReceiptCode();
+            const tgShare = `https://t.me/share/url?url=${encodeURIComponent('https://t.me/BreakingBrickGameBot/play')}&text=${encodeURIComponent('Here is my Treasure Wall Breaker Join Receipt Code: ' + code)}`;
+            const tg = window.Telegram && window.Telegram.WebApp;
+            if (tg && typeof tg.openTelegramLink === 'function') {
+                tg.openTelegramLink(tgShare);
+            } else {
+                copyTextFallback(code);
+            }
+        });
+
+        document.getElementById('btnRedeemReceipt').addEventListener('click', () => {
+            const input = document.getElementById('redeemReceiptInput');
+            const raw = input.value.trim();
+            if (!raw.startsWith('JOIN-')) return;
+            try {
+                const b64 = raw.slice(5);
+                const decoded = decodeURIComponent(escape(atob(b64)));
+                const [refCode, friendId, friendName] = decoded.split('|');
+                if (refCode === state.referCode && friendId && !state.redeemedReceiptIds.includes(friendId)) {
+                    state.redeemedReceiptIds.push(friendId);
+                    state.referCount++;
+                    state.referEarned += 1500;
+                    state.invitedFriends.unshift({ id: friendId, name: friendName || 'Explorer' });
+                    addGold(1500);
+                    input.value = '';
+                    audio.playCoinBurst();
+                    triggerHaptic('success');
+                    saveGameState();
+                    updateHUD();
+                    renderReferPage();
+                }
+            } catch (e) {
+                triggerHaptic('error');
+            }
+        });
+
+        // ==========================================
+        // 10. TON CONNECT WALLET INTEGRATION
+        // ==========================================
+        let tonConnectUI = null;
+
+        function initTonConnect() {
+            try {
+                if (window.TON_CONNECT_UI && !tonConnectUI) {
+                    tonConnectUI = new window.TON_CONNECT_UI.TonConnectUI({
+                        manifestUrl: 'https://kittadshri6-ux.github.io/breaking-brick/tonconnect-manifest.json',
+                        actionsConfiguration: {
+                            twaReturnUrl: 'https://t.me/BreakingBrickGameBot/play'
+                        }
+                    });
+                    tonConnectUI.onStatusChange((wallet) => {
+                        if (wallet && wallet.account && wallet.account.address) {
+                            state.walletAddress = wallet.account.address;
+                            document.getElementById('tonWalletProviderText').textContent = `Connected via ${wallet.device?.appName || 'TON Wallet'}`;
+                        } else {
+                            state.walletAddress = '';
+                        }
+                        saveGameState();
+                        renderWalletPage();
+                    });
+                }
+            } catch (e) {
+                console.warn('TON Connect init fallback:', e);
+            }
+        }
+
+        function renderWalletPage() {
+            document.getElementById('walletBalanceText').textContent = `${formatNumber(state.gold)} Gold`;
+            document.getElementById('walletLifetimeText').textContent = `${formatNumber(state.totalGoldEarned)} Gold`;
+
+            const addrEl = document.getElementById('connectedWalletAddressText');
+            const connectBtn = document.getElementById('btnConnectWallet');
+            if (state.walletAddress) {
+                const shortAddr = state.walletAddress.length > 16
+                    ? `${state.walletAddress.slice(0, 6)}...${state.walletAddress.slice(-6)}`
+                    : state.walletAddress;
+                addrEl.textContent = shortAddr;
+                connectBtn.textContent = 'Disconnect';
+            } else {
+                addrEl.textContent = 'Not Connected';
+                connectBtn.textContent = 'Connect TON';
+            }
+
+            document.getElementById('condReferStatus').textContent = `${state.referCount} / 5 ${state.referCount >= 5 ? '✅' : '❌'}`;
+            document.getElementById('condReferStatus').className = `font-black ${state.referCount >= 5 ? 'text-emerald-400' : 'text-rose-400'}`;
+
+            document.getElementById('condWalletStatus').textContent = state.walletAddress ? 'Connected ✅' : 'Disconnected ❌';
+            document.getElementById('condWalletStatus').className = `font-black ${state.walletAddress ? 'text-emerald-400' : 'text-rose-400'}`;
+
+            document.getElementById('condCoinsStatus').textContent = `${formatNumber(state.gold)} / 10,000 ${state.gold >= 10000 ? '✅' : '❌'}`;
+            document.getElementById('condCoinsStatus').className = `font-black ${state.gold >= 10000 ? 'text-emerald-400' : 'text-rose-400'}`;
+        }
+
+        document.getElementById('btnConnectWallet').addEventListener('click', async () => {
+            if (tonConnectUI) {
+                if (state.walletAddress) {
+                    await tonConnectUI.disconnect();
+                } else {
+                    await tonConnectUI.openModal();
+                }
+            } else {
+                state.walletAddress = state.walletAddress ? '' : `EQD-TON-${state.tgUserId}-RELIC`;
+                saveGameState();
+                renderWalletPage();
+            }
+        });
+
+        document.getElementById('btnPayGasFee').addEventListener('click', () => {
+            if (!state.walletAddress && tonConnectUI) {
+                tonConnectUI.openModal();
+                return;
+            }
+            state.gasPaid = true;
+            document.getElementById('btnPayGasFee').textContent = 'Gas Ready ✓';
+            triggerHaptic('success');
+            saveGameState();
+        });
+
+        // ==========================================
+        // 11. REWARDED AD MODAL CONTROLLER (ADSGRAM + FALLBACK)
+        // ==========================================
+        // Paste your Adsgram Block ID from partner.adsgram.ai here (e.g. '1234'):
+        const ADSGRAM_BLOCK_ID = '9133816760';
+        let adsgramController = null;
+        try {
+            if (ADSGRAM_BLOCK_ID && window.Adsgram) {
+                adsgramController = window.Adsgram.init({ blockId: String(ADSGRAM_BLOCK_ID) });
+            }
+        } catch (e) {
+            console.warn('Adsgram init fallback:', e);
+        }
+
+        let activeAdMode = 'coins';
+        let adInterval = null;
+
+        function grantRewardedAdSuccess(mode) {
+            state.adsWatched++;
+            if (mode === 'coins') {
+                const bonus = getAdCoinReward();
+                addGold(bonus);
+                spawnCoinFountain(16);
+                spawnFloatingTag(`+${formatNumber(bonus)} Ad Bonus!`, new THREE.Vector3(0, 1.5, 0.3), '#fbbf24', 1.3);
+            } else {
+                state.autoWorkTimeRemaining += 4 * 3600;
+                spawnFloatingTag('⚡ 4H Auto-Work Activated!', new THREE.Vector3(-0.55, 1.7, 1.4), '#34d399', 1.3);
+            }
+            audio.playCoinBurst();
+            triggerHaptic('success');
+            saveGameState();
+            updateHUD();
+        }
+
+        function openRewardedAd(mode) {
+            if (state.isAdOpen) return;
+            activeAdMode = mode;
+
+            // Use live Adsgram Rewarded Video if ADSGRAM_BLOCK_ID is configured
+            if (adsgramController) {
+                state.isAdOpen = true;
+                adsgramController.show()
+                    .then(() => {
+                        state.isAdOpen = false;
+                        grantRewardedAdSuccess(mode);
+                    })
+                    .catch((err) => {
+                        state.isAdOpen = false;
+                        console.warn('Ad skipped or unavailable:', err);
+                        triggerHaptic('warning');
+                    });
+                return;
+            }
+
+            // Built-in fallback sponsor modal while awaiting Ad Network approval
+            state.isAdOpen = true;
+
+            const modal = document.getElementById('adModal');
+            const timerBadge = document.getElementById('adTimerBadge');
+            const progressBar = document.getElementById('adProgressBar');
+            const claimBtn = document.getElementById('btnClaimAdReward');
+
+            if (mode === 'coins') {
+                document.getElementById('adModalIcon').textContent = '💰';
+                document.getElementById('adModalTitle').textContent = 'Royal Gold Bounty';
+                document.getElementById('adModalDesc').textContent = `Watch to claim +${formatNumber(getAdCoinReward())} Bonus Gold!`;
+            } else {
+                document.getElementById('adModalIcon').textContent = '⚡';
+                document.getElementById('adModalTitle').textContent = '4-Hour Auto-Work Surge';
+                document.getElementById('adModalDesc').textContent = 'Activate 4 hours of non-stop automatic hammering!';
+            }
+
+            modal.classList.remove('hidden');
+            claimBtn.disabled = true;
+            progressBar.style.width = '0%';
+
+            let remaining = 5.0;
+            timerBadge.textContent = '5s remaining';
+            claimBtn.textContent = 'Wait 5s...';
+
+            clearInterval(adInterval);
+            adInterval = setInterval(() => {
+                remaining = Math.max(0, remaining - 0.1);
+                const pct = ((5.0 - remaining) / 5.0) * 100;
+                progressBar.style.width = `${pct}%`;
+
+                if (remaining > 0) {
+                    timerBadge.textContent = `${Math.ceil(remaining)}s remaining`;
+                    claimBtn.textContent = `Wait ${Math.ceil(remaining)}s...`;
+                } else {
+                    clearInterval(adInterval);
+                    timerBadge.textContent = 'Ready!';
+                    claimBtn.disabled = false;
+                    claimBtn.textContent = 'Claim Reward ✓';
+                }
+            }, 100);
+        }
+
+        function closeRewardedAd() {
+            clearInterval(adInterval);
+            state.isAdOpen = false;
+            document.getElementById('adModal').classList.add('hidden');
+        }
+
+        document.getElementById('btnAdCoins').addEventListener('click', () => openRewardedAd('coins'));
+        document.getElementById('btnAdAutoWork').addEventListener('click', () => openRewardedAd('autowork'));
+        document.getElementById('btnCancelAd').addEventListener('click', closeRewardedAd);
+
+        document.getElementById('btnClaimAdReward').addEventListener('click', () => {
+            grantRewardedAdSuccess(activeAdMode);
+            closeRewardedAd();
+        });
+
+        // ==========================================
+        // 12. POINTER, TOUCH & KEYBOARD CONTROLS
+        // ==========================================
+        let isDraggingCamera = false;
+        let activePointerId = null;
+        let pointerDownX = 0;
+        let pointerDownY = 0;
+        let lastDragX = 0;
+        let lastDragY = 0;
+
+        container.addEventListener('pointerdown', (e) => {
+            if (state.isAdOpen || state.activeTab !== 'mine') return;
+
+            // Immediate tap response on touch/click
+            if (state.phase === 'wall') {
+                strikeWall(false);
+            } else if (state.phase === 'treasure') {
+                lootTreasureChest();
+            }
+
+            if (activePointerId === null) {
+                activePointerId = e.pointerId;
+                pointerDownX = e.clientX;
+                pointerDownY = e.clientY;
+                lastDragX = e.clientX;
+                lastDragY = e.clientY;
+                isDraggingCamera = false;
+            }
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (e.pointerId !== activePointerId || state.activeTab !== 'mine') return;
+            const dx = e.clientX - lastDragX;
+            const dy = e.clientY - lastDragY;
+            const totalMoved = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
+
+            if (totalMoved > 14) {
+                isDraggingCamera = true;
+                state.camYaw = Math.max(-0.95, Math.min(1.15, state.camYaw - dx * 0.005));
+                state.camPitch = Math.max(0.08, Math.min(0.65, state.camPitch + dy * 0.004));
+            }
+            lastDragX = e.clientX;
+            lastDragY = e.clientY;
+        });
+
+        function handlePointerRelease(e) {
+            if (e.pointerId === activePointerId) {
+                activePointerId = null;
+                isDraggingCamera = false;
+            }
+        }
+
+        window.addEventListener('pointerup', handlePointerRelease);
+        window.addEventListener('pointercancel', handlePointerRelease);
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && !state.isAdOpen && state.activeTab === 'mine') {
+                e.preventDefault();
+                if (state.phase === 'wall') strikeWall(false);
+                else if (state.phase === 'treasure') lootTreasureChest();
+            }
+        });
+
+        function updateViewportSize() {
+            const w = container.clientWidth || window.innerWidth;
+            const h = container.clientHeight || window.innerHeight;
+            const portrait = h > w;
+            camera.fov = portrait ? 62 : 44;
+            camera.aspect = w / Math.max(1, h);
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+        }
+        window.addEventListener('resize', updateViewportSize);
+
+        // ==========================================
+        // 13. TELEGRAM WEB APP AUTO-PROFILE DETECTION
+        // ==========================================
+        function initTelegramUser() {
+            try {
+                const tg = window.Telegram && window.Telegram.WebApp;
+                if (tg) {
+                    tg.ready();
+                    tg.expand();
+                    if (typeof tg.disableVerticalSwipes === 'function') {
+                        tg.disableVerticalSwipes();
+                    }
+                    if (typeof tg.onEvent === 'function') {
+                        tg.onEvent('viewportChanged', updateViewportSize);
+                    }
+                    const user = tg.initDataUnsafe && tg.initDataUnsafe.user;
+                    if (user) {
+                        const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username || 'Explorer';
+                        state.tgUserName = fullName;
+                        document.getElementById('tgUserNameDisplay').textContent = fullName;
+                        document.getElementById('tgAvatarCircle').textContent = fullName.charAt(0).toUpperCase();
+                        document.getElementById('tgVerifiedBadge').classList.remove('hidden');
+                        if (user.id) {
+                            state.tgUserId = String(user.id);
+                            state.referCode = `RELIC-${user.id}`;
+                        }
+                    }
+
+                    const urlParams = new URLSearchParams(window.location.search);
+                    const startParam =
+                        (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) ||
+                        urlParams.get('tgWebAppStartParam') ||
+                        urlParams.get('startapp') ||
+                        '';
+
+                    if (startParam && startParam.startsWith('RELIC-') && startParam !== state.referCode && !state.referredBy) {
+                        state.referredBy = startParam;
+                        addGold(1000);
+                        saveGameState();
+                        setTimeout(() => {
+                            spawnFloatingTag('🎉 +1,000 Invite Welcome Bonus!', new THREE.Vector3(0, 1.6, 0.4), '#34d399', 1.3);
+                        }, 800);
+                    }
+                    if (state.referredBy) {
+                        document.getElementById('referredByCodeText').textContent = state.referredBy;
+                        document.getElementById('referredByBanner').classList.remove('hidden');
+                        document.getElementById('myJoinReceiptCode').textContent = buildJoinReceiptCode();
+                        document.getElementById('myJoinReceiptBox').classList.remove('hidden');
+                    }
+                }
+                document.getElementById('referLinkText').textContent = getReferralShareUrl();
+            } catch (err) {
+                console.warn('Telegram WebApp SDK fallback:', err);
+            }
+        }
+
+        // ==========================================
+        // 14. MAIN 3D ANIMATION & GAME LOOP
+        // ==========================================
+        let lastFrameTime = performance.now();
+        let saveAccumulator = 0;
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+            lastFrameTime = now;
+            const elapsed = now * 0.001;
+
+            saveAccumulator += dt;
+            if (saveAccumulator >= 10) {
+                saveAccumulator = 0;
+                saveGameState();
+            }
+
+            torchLeft.intensity = 2.0 + Math.sin(elapsed * 14) * 0.25;
+            torchRight.intensity = 2.0 + Math.cos(elapsed * 12) * 0.25;
+            leftFlame.scale.setScalar(0.95 + Math.sin(elapsed * 18) * 0.1);
+            rightFlame.scale.setScalar(0.95 + Math.cos(elapsed * 16) * 0.1);
+
+            if (state.autoWorkTimeRemaining > 0) {
+                state.autoWorkTimeRemaining = Math.max(0, state.autoWorkTimeRemaining - dt);
+                autoAuraRing.visible = true;
+                autoAuraRing.rotation.z += dt * 2.2;
+                state.autoWorkSwingTimer += dt;
+                if (state.autoWorkSwingTimer >= 0.42) {
+                    state.autoWorkSwingTimer = 0;
+                    if (state.phase === 'wall') strikeWall(true);
+                    else if (state.phase === 'treasure') lootTreasureChest();
+                }
+            } else {
+                autoAuraRing.visible = false;
+            }
+
+            if (state.droneLevel > 0) {
+                droneGroup.position.y = 2.25 + Math.sin(elapsed * 3.5) * 0.12;
+                if (state.phase === 'wall') {
+                    state.droneTimer += dt;
+                    if (state.droneTimer >= 0.5) {
+                        state.droneTimer = 0;
+                        state.droneLaserTimer = 0.14;
+                        damageWall(Math.max(1, Math.round(getDroneDps() * 0.5)), false, true);
+                    }
+                }
+                if (state.droneLaserTimer > 0) {
+                    state.droneLaserTimer -= dt;
+                    laserLine.visible = true;
+                } else {
+                    laserLine.visible = false;
+                }
+            }
+
+            if (state.isSwinging) {
+                state.swingTime += dt * 7.5;
+                if (state.swingTime <= 1) {
+                    rightArmPivot.rotation.x = -Math.sin(state.swingTime * Math.PI) * 1.45;
+                    torsoGroup.rotation.x = Math.sin(state.swingTime * Math.PI) * 0.18;
+                } else {
+                    state.isSwinging = false;
+                    rightArmPivot.rotation.x = 0;
+                    torsoGroup.rotation.x = 0;
+                }
+            } else {
+                torsoGroup.position.y = 0.62 + Math.sin(elapsed * 4) * 0.018;
+                rightArmPivot.rotation.x = Math.sin(elapsed * 3) * 0.06;
+            }
+
+            if (state.celebrateTime > 0) {
+                state.celebrateTime -= dt;
+                boyGroup.position.y = Math.abs(Math.sin(elapsed * 14)) * 0.28;
+            } else {
+                boyGroup.position.y = 0;
+            }
+
+            if (chestGroup.visible) {
+                chestLidPivot.rotation.x = -state.chestOpenProgress * 1.15;
+                chestCoreGem.rotation.y += dt * 2.5;
+                chestCoreGem.position.y = 0.72 + Math.sin(elapsed * 5) * 0.06;
+                if (state.chestBounce > 0) {
+                    state.chestBounce = Math.max(0, state.chestBounce - dt * 4);
+                    const bounceScale = 1 + Math.sin(state.chestBounce * Math.PI) * 0.14;
+                    chestGroup.scale.set(bounceScale, bounceScale, bounceScale);
+                }
+            }
+
+            for (let i = fallingDebris.length - 1; i >= 0; i--) {
+                const d = fallingDebris[i];
+                d.life -= dt;
+                d.vy -= 14 * dt;
+                d.mesh.position.x += d.vx * dt;
+                d.mesh.position.y += d.vy * dt;
+                d.mesh.position.z += d.vz * dt;
+                d.mesh.rotation.x += d.rx * dt;
+                d.mesh.rotation.y += d.ry * dt;
+                if (d.life <= 0) {
+                    scene.remove(d.mesh);
+                    fallingDebris.splice(i, 1);
+                }
+            }
+
+            for (let i = flyingCoins3D.length - 1; i >= 0; i--) {
+                const c = flyingCoins3D[i];
+                c.life -= dt;
+                c.vy -= 11 * dt;
+                c.mesh.position.x += c.vx * dt;
+                c.mesh.position.y += c.vy * dt;
+                c.mesh.position.z += c.vz * dt;
+                c.mesh.rotation.z += 9 * dt;
+                if (c.life <= 0) {
+                    scene.remove(c.mesh);
+                    flyingCoins3D.splice(i, 1);
+                }
+            }
+
+            const portrait = window.innerHeight > window.innerWidth;
+            const camDist = portrait ? 7.4 : 5.8;
+            const targetX = portrait ? -0.22 : -0.1;
+            const targetY = portrait ? 1.32 : 1.38;
+            const targetZ = 0.25;
+
+            let shakeX = 0;
+            let shakeY = 0;
+            if (state.shakeIntensity > 0) {
+                shakeX = (Math.random() - 0.5) * state.shakeIntensity;
+                shakeY = (Math.random() - 0.5) * state.shakeIntensity;
+                state.shakeIntensity = Math.max(0, state.shakeIntensity - dt * 1.4);
+            }
+
+            camera.position.set(
+                targetX + Math.sin(state.camYaw) * Math.cos(state.camPitch) * camDist + shakeX,
+                targetY + Math.sin(state.camPitch) * camDist + shakeY,
+                targetZ + Math.cos(state.camYaw) * Math.cos(state.camPitch) * camDist
+            );
+            camera.lookAt(targetX, targetY, targetZ);
+
+            renderer.render(scene, camera);
+        }
+
+        // Initialize Game State, Profile, 3D Wall & Loop
+        loadGameState();
+        initTelegramUser();
+        initTonConnect();
+        applyHeroAppearance(state.heroIndex);
+        rebuildBoyTool();
+        build3DWall(state.stage);
+        updateViewportSize();
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>
