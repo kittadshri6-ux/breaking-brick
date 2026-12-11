@@ -5,8 +5,68 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Treasure Wall Breaker 3D</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src='//libtl.com/sdk.js' data-zone='12464922' data-sdk='show_12464922'></script>
-    <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
+    <script>
+        // Shim CloudStorage on Telegram WebApp v6.0 so @tonconnect/ui does not log CloudStorage version errors
+        (function () {
+            const origConsoleError = console.error;
+            console.error = function (...args) {
+                if (typeof args[0] === 'string' && args[0].includes('CloudStorage is not supported')) {
+                    return;
+                }
+                return origConsoleError.apply(console, args);
+            };
+
+            const tg = window.Telegram && window.Telegram.WebApp;
+            if (tg) {
+                const memStore = {};
+                const fallbackStorage = {
+                    setItem(key, value, cb) {
+                        try { localStorage.setItem('tg_cs_' + key, value); } catch (e) { memStore[key] = value; }
+                        if (typeof cb === 'function') cb(null, true);
+                    },
+                    getItem(key, cb) {
+                        let val = null;
+                        try { val = localStorage.getItem('tg_cs_' + key); } catch (e) { val = memStore[key] || null; }
+                        if (typeof cb === 'function') cb(null, val);
+                    },
+                    getItems(keys, cb) {
+                        const res = {};
+                        (keys || []).forEach((k) => {
+                            try { res[k] = localStorage.getItem('tg_cs_' + k); } catch (e) { res[k] = memStore[k] || null; }
+                        });
+                        if (typeof cb === 'function') cb(null, res);
+                    },
+                    removeItem(key, cb) {
+                        try { localStorage.removeItem('tg_cs_' + key); } catch (e) { delete memStore[key]; }
+                        if (typeof cb === 'function') cb(null, true);
+                    },
+                    removeItems(keys, cb) {
+                        (keys || []).forEach((k) => {
+                            try { localStorage.removeItem('tg_cs_' + k); } catch (e) { delete memStore[k]; }
+                        });
+                        if (typeof cb === 'function') cb(null, true);
+                    },
+                    getKeys(cb) {
+                        const keys = [];
+                        try {
+                            for (let i = 0; i < localStorage.length; i++) {
+                                const k = localStorage.key(i);
+                                if (k && k.startsWith('tg_cs_')) keys.push(k.slice(6));
+                            }
+                        } catch (e) {}
+                        if (typeof cb === 'function') cb(null, keys);
+                    }
+                };
+                if (!tg.isVersionAtLeast || !tg.isVersionAtLeast('6.9')) {
+                    try {
+                        Object.defineProperty(tg, 'CloudStorage', { get: () => fallbackStorage, configurable: true });
+                    } catch (e) {}
+                }
+            }
+        })();
+    </script>
+    <script src="https://libtl.com/sdk.js" data-zone="12464922" data-sdk="show_12464922" async></script>
+    <script src="https://sad.adsgram.ai/js/sad.min.js" async></script>
     <script src="https://unpkg.com/@tonconnect/ui@2.0.9/dist/tonconnect-ui.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -1664,75 +1724,119 @@
             const timerBadge = document.getElementById('adTimerBadge');
             const progressBar = document.getElementById('adProgressBar');
             const claimBtn = document.getElementById('btnClaimAdReward');
+            const iconEl = document.getElementById('adModalIcon');
+            const titleEl = document.getElementById('adModalTitle');
+            const descEl = document.getElementById('adModalDesc');
 
+            const durationSec = mode === 'autowork' ? 60 : 5;
             if (mode === 'coins') {
-                document.getElementById('adModalIcon').textContent = '💰';
-                document.getElementById('adModalTitle').textContent = 'Royal Gold Bounty';
-                document.getElementById('adModalDesc').textContent = `Watch to claim +${formatNumber(getAdCoinReward())} Bonus Gold!`;
+                iconEl.textContent = '💰';
+                titleEl.textContent = 'Royal Treasure Sponsor';
+                descEl.textContent = `Watch this ${durationSec}-second sponsor message to claim +${formatNumber(getAdCoinReward())} Gold!`;
             } else {
-                document.getElementById('adModalIcon').textContent = '⚡';
-                document.getElementById('adModalTitle').textContent = '4-Hour Auto-Work Surge';
-                document.getElementById('adModalDesc').textContent = 'Activate 4 hours of non-stop automatic hammering!';
+                iconEl.textContent = '⚡';
+                titleEl.textContent = '4 Hours Auto-Work Boost';
+                descEl.textContent = `Watch this ${durationSec}-second sponsor message to activate 4 Hours of non-stop Auto-Mining!`;
             }
 
             modal.classList.remove('hidden');
             claimBtn.disabled = true;
+            claimBtn.textContent = `Wait ${durationSec}s...`;
+            timerBadge.textContent = `${durationSec}s remaining`;
             progressBar.style.width = '0%';
 
-            const totalDuration = mode === 'autowork' ? 60.0 : 5.0;
-            let remaining = totalDuration;
-            timerBadge.textContent = `${Math.ceil(remaining)}s remaining`;
-            claimBtn.textContent = `Wait ${Math.ceil(remaining)}s...`;
-
+            let elapsed = 0;
             clearInterval(adInterval);
             adInterval = setInterval(() => {
-                remaining = Math.max(0, remaining - 0.1);
-                const pct = ((totalDuration - remaining) / totalDuration) * 100;
+                elapsed += 0.1;
+                const pct = Math.min(100, (elapsed / durationSec) * 100);
+                const rem = Math.max(0, Math.ceil(durationSec - elapsed));
                 progressBar.style.width = `${pct}%`;
 
-                if (remaining > 0) {
-                    timerBadge.textContent = `${Math.ceil(remaining)}s remaining`;
-                    claimBtn.textContent = `Wait ${Math.ceil(remaining)}s...`;
-                } else {
+                if (elapsed >= durationSec) {
                     clearInterval(adInterval);
                     timerBadge.textContent = 'Ready!';
                     claimBtn.disabled = false;
-                    claimBtn.textContent = 'Claim Reward ✓';
+                    claimBtn.textContent = mode === 'coins'
+                        ? `Claim +${formatNumber(getAdCoinReward())} Gold!`
+                        : 'Activate 4H Auto-Work!';
+                } else {
+                    timerBadge.textContent = `${rem}s remaining`;
+                    claimBtn.textContent = `Wait ${rem}s...`;
                 }
             }, 100);
         }
 
-        function openRewardedAd(mode) {
+        function ensureMonetagLoaded() {
+            return new Promise((resolve) => {
+                const fnName = `show_${MONETAG_ZONE_ID}`;
+                if (typeof window[fnName] === 'function') {
+                    resolve(window[fnName]);
+                    return;
+                }
+
+                // Dynamically inject if mobile network delayed or blocked initial script
+                if (!document.querySelector(`script[data-zone="${MONETAG_ZONE_ID}"]`)) {
+                    const s = document.createElement('script');
+                    s.src = 'https://libtl.com/sdk.js';
+                    s.setAttribute('data-zone', MONETAG_ZONE_ID);
+                    s.setAttribute('data-sdk', fnName);
+                    s.async = true;
+                    document.head.appendChild(s);
+                }
+
+                let attempts = 0;
+                const poll = setInterval(() => {
+                    attempts++;
+                    if (typeof window[fnName] === 'function') {
+                        clearInterval(poll);
+                        resolve(window[fnName]);
+                    } else if (attempts >= 25) {
+                        clearInterval(poll);
+                        resolve(null);
+                    }
+                }, 100);
+            });
+        }
+
+        async function openRewardedAd(mode) {
             if (state.isAdOpen) return;
             activeAdMode = mode;
 
-            // 1. Try Monetag Rewarded Interstitial if configured
+            // 1. Try Monetag Rewarded Interstitial (waits up to 2.5s on mobile networks)
             const hasValidMonetag = MONETAG_ZONE_ID && MONETAG_ZONE_ID !== 'YOUR_MONETAG_ZONE_ID';
-            const monetagFn = hasValidMonetag ? window[`show_${MONETAG_ZONE_ID}`] : null;
-            if (typeof monetagFn === 'function') {
+            if (hasValidMonetag) {
                 state.isAdOpen = true;
-                const adStartTime = performance.now();
-                monetagFn()
-                    .then(() => {
-                        state.isAdOpen = false;
-                        // For 4H Auto-Work, enforce full 60-second ad requirement if Monetag closes early
-                        if (mode === 'autowork') {
-                            const elapsedSec = (performance.now() - adStartTime) / 1000;
-                            if (elapsedSec < 58) {
-                                openFallbackSponsorModal(mode);
-                                return;
+                const btnEl = mode === 'coins' ? document.getElementById('btnAdCoins') : document.getElementById('btnAdAutoWork');
+                const origOpacity = btnEl ? btnEl.style.opacity : '1';
+                if (btnEl) btnEl.style.opacity = '0.7';
+
+                const monetagFn = await ensureMonetagLoaded();
+                if (btnEl) btnEl.style.opacity = origOpacity;
+
+                if (typeof monetagFn === 'function') {
+                    const adStartTime = performance.now();
+                    monetagFn()
+                        .then(() => {
+                            state.isAdOpen = false;
+                            // For 4H Auto-Work, enforce full 60-second ad requirement if Monetag closes early
+                            if (mode === 'autowork') {
+                                const elapsedSec = (performance.now() - adStartTime) / 1000;
+                                if (elapsedSec < 58) {
+                                    openFallbackSponsorModal(mode);
+                                    return;
+                                }
                             }
-                        }
-                        grantRewardedAdSuccess(mode);
-                    })
-                    .catch((err) => {
-                        state.isAdOpen = false;
-                        console.warn('Monetag no-fill or closed early, using sponsor modal:', err);
-                        openFallbackSponsorModal(mode);
-                    });
-                return;
-            } else if (hasValidMonetag) {
-                console.warn(`Monetag SDK function show_${MONETAG_ZONE_ID} not ready yet. Check MONETAG_SDK_URL.`);
+                            grantRewardedAdSuccess(mode);
+                        })
+                        .catch((err) => {
+                            state.isAdOpen = false;
+                            console.warn('Monetag no-fill or closed early, using sponsor modal:', err);
+                            openFallbackSponsorModal(mode);
+                        });
+                    return;
+                }
+                state.isAdOpen = false;
             }
 
             // 2. Try Adsgram Rewarded Video if configured & active
