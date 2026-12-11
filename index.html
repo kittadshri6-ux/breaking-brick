@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Treasure Wall Breaker 3D</title>
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src='//libtl.com/sdk.js' data-zone='12464922' data-sdk='show_12464922'></script>
     <script>
-        // Shim CloudStorage on Telegram WebApp v6.0 so @tonconnect/ui does not log CloudStorage version errors
+        // Filter out Telegram WebApp v6.0 CloudStorage warning before telegram-web-app.js or @tonconnect/ui runs
         (function () {
             const origConsoleError = console.error;
             console.error = function (...args) {
@@ -15,7 +15,12 @@
                 }
                 return origConsoleError.apply(console, args);
             };
-
+        })();
+    </script>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script>
+        // Shim CloudStorage on Telegram WebApp v6.0 so @tonconnect/ui uses localStorage seamlessly
+        (function () {
             const tg = window.Telegram && window.Telegram.WebApp;
             if (tg) {
                 const memStore = {};
@@ -1716,8 +1721,7 @@
             saveGameState();
             updateHUD();
         }
-
-        function openFallbackSponsorModal(mode) {
+        function openFallbackSponsorModal(mode, debugReason = '') {
             state.isAdOpen = true;
 
             const modal = document.getElementById('adModal');
@@ -1729,14 +1733,15 @@
             const descEl = document.getElementById('adModalDesc');
 
             const durationSec = mode === 'autowork' ? 60 : 5;
+            const statusSuffix = debugReason ? ` (${debugReason})` : '';
             if (mode === 'coins') {
                 iconEl.textContent = '💰';
                 titleEl.textContent = 'Royal Treasure Sponsor';
-                descEl.textContent = `Watch this ${durationSec}-second sponsor message to claim +${formatNumber(getAdCoinReward())} Gold!`;
+                descEl.textContent = `Watch this ${durationSec}-second sponsor message to claim +${formatNumber(getAdCoinReward())} Gold!${statusSuffix}`;
             } else {
                 iconEl.textContent = '⚡';
                 titleEl.textContent = '4 Hours Auto-Work Boost';
-                descEl.textContent = `Watch this ${durationSec}-second sponsor message to activate 4 Hours of non-stop Auto-Mining!`;
+                descEl.textContent = `Watch this ${durationSec}-second sponsor message to activate 4 Hours of non-stop Auto-Mining!${statusSuffix}`;
             }
 
             modal.classList.remove('hidden');
@@ -1775,13 +1780,12 @@
                     return;
                 }
 
-                // Dynamically inject if mobile network delayed or blocked initial script
+                // Dynamically inject with official protocol-relative URL if mobile network delayed initial script
                 if (!document.querySelector(`script[data-zone="${MONETAG_ZONE_ID}"]`)) {
                     const s = document.createElement('script');
-                    s.src = 'https://libtl.com/sdk.js';
+                    s.src = '//libtl.com/sdk.js';
                     s.setAttribute('data-zone', MONETAG_ZONE_ID);
                     s.setAttribute('data-sdk', fnName);
-                    s.async = true;
                     document.head.appendChild(s);
                 }
 
@@ -1791,7 +1795,7 @@
                     if (typeof window[fnName] === 'function') {
                         clearInterval(poll);
                         resolve(window[fnName]);
-                    } else if (attempts >= 25) {
+                    } else if (attempts >= 50) {
                         clearInterval(poll);
                         resolve(null);
                     }
@@ -1803,7 +1807,7 @@
             if (state.isAdOpen) return;
             activeAdMode = mode;
 
-            // 1. Try Monetag Rewarded Interstitial (waits up to 2.5s on mobile networks)
+            // 1. Try Monetag Rewarded Interstitial (waits up to 5s on mobile networks)
             const hasValidMonetag = MONETAG_ZONE_ID && MONETAG_ZONE_ID !== 'YOUR_MONETAG_ZONE_ID';
             if (hasValidMonetag) {
                 state.isAdOpen = true;
@@ -1823,7 +1827,7 @@
                             if (mode === 'autowork') {
                                 const elapsedSec = (performance.now() - adStartTime) / 1000;
                                 if (elapsedSec < 58) {
-                                    openFallbackSponsorModal(mode);
+                                    openFallbackSponsorModal(mode, 'Ad closed before 60s');
                                     return;
                                 }
                             }
@@ -1831,12 +1835,15 @@
                         })
                         .catch((err) => {
                             state.isAdOpen = false;
-                            console.warn('Monetag no-fill or closed early, using sponsor modal:', err);
-                            openFallbackSponsorModal(mode);
+                            const reason = (err && (err.message || String(err))) || 'No mobile fill';
+                            console.warn('Monetag mobile error, using sponsor modal:', err);
+                            openFallbackSponsorModal(mode, `Monetag: ${reason}`);
                         });
                     return;
                 }
                 state.isAdOpen = false;
+                openFallbackSponsorModal(mode, 'Monetag SDK blocked on mobile network');
+                return;
             }
 
             // 2. Try Adsgram Rewarded Video if configured & active
