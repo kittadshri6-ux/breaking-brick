@@ -5,8 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Treasure Wall Breaker 3D</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <!-- Monetag Telegram Mini App SDK: Replace YOUR_MONETAG_ZONE_ID with your 8-digit Zone ID -->
-    <script src="//niphaumeenses.net/vignette.min.js" data-zone="12464922" data-sdk="show_12464922"></script>
+    <script src='//libtl.com/sdk.js' data-zone='12464922' data-sdk='show_12464922'></script>
     <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
     <script src="https://unpkg.com/@tonconnect/ui@2.0.9/dist/tonconnect-ui.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
@@ -308,23 +307,6 @@
                     <span id="tasksCompletedCounter" class="text-xs font-black bg-amber-500/20 text-amber-300 border border-amber-400/40 px-3 py-1 rounded-full">0 / 7 Claimed</span>
                 </div>
 
-                <!-- Add New Custom Task Form -->
-                <div class="bg-stone-950/85 border border-amber-500/30 rounded-2xl p-3 mb-3 flex flex-col sm:flex-row gap-2">
-                    <input id="newTaskTitleInput" type="text" maxlength="36" placeholder="Task name (e.g. Strike 100 Times)" class="flex-1 bg-stone-900 border border-stone-700 focus:border-amber-400 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none" />
-                    <div class="flex gap-2">
-                        <select id="newTaskTypeSelect" class="bg-stone-900 border border-stone-700 rounded-xl px-2.5 py-2 text-xs font-extrabold text-amber-200 outline-none">
-                            <option value="hits">Wall Hits</option>
-                            <option value="walls">Walls Broken</option>
-                            <option value="vaults">Vaults Looted</option>
-                            <option value="upgrades">Upgrades</option>
-                        </select>
-                        <input id="newTaskTargetInput" type="number" min="1" max="10000" value="100" class="w-20 bg-stone-900 border border-stone-700 rounded-xl px-2.5 py-2 text-xs font-black text-white text-center outline-none" />
-                        <button id="btnAddCustomTask" class="btn-upgrade bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs px-3.5 py-2 rounded-xl shrink-0">
-                            + Add Task
-                        </button>
-                    </div>
-                </div>
-
                 <div id="taskListContainer" class="flex flex-col gap-2.5"></div>
             </div>
         </div>
@@ -565,7 +547,6 @@
             referredBy: '',
             invitedFriends: [],
             claimedTaskIds: [],
-            customTasks: [],
             walletAddress: '',
             walletProvider: ''
         };
@@ -619,7 +600,6 @@
                     referredBy: state.referredBy,
                     invitedFriends: state.invitedFriends,
                     claimedTaskIds: state.claimedTaskIds,
-                    customTasks: state.customTasks,
                     walletAddress: state.walletAddress,
                     walletProvider: state.walletProvider
                 };
@@ -1407,10 +1387,9 @@
         function renderTasks() {
             const listEl = document.getElementById('taskListContainer');
             if (!listEl) return;
-            const allTasks = [...DEFAULT_TASKS, ...state.customTasks];
             let claimableCount = 0;
 
-            listEl.innerHTML = allTasks.map((t) => {
+            listEl.innerHTML = DEFAULT_TASKS.map((t) => {
                 const prog = Math.min(t.target, getTaskProgress(t));
                 const claimed = state.claimedTaskIds.includes(t.id);
                 const ready = !claimed && prog >= t.target;
@@ -1429,13 +1408,13 @@
                 `;
             }).join('');
 
-            document.getElementById('tasksCompletedCounter').textContent = `${state.claimedTaskIds.length} / ${allTasks.length} Claimed`;
+            document.getElementById('tasksCompletedCounter').textContent = `${state.claimedTaskIds.length} / ${DEFAULT_TASKS.length} Claimed`;
             document.getElementById('taskBadgeDot').classList.toggle('hidden', claimableCount === 0);
 
             listEl.querySelectorAll('[data-claim-task]').forEach((btn) => {
                 btn.addEventListener('click', () => {
                     const id = btn.getAttribute('data-claim-task');
-                    const task = allTasks.find((x) => x.id === id);
+                    const task = DEFAULT_TASKS.find((x) => x.id === id);
                     if (!task || state.claimedTaskIds.includes(id)) return;
                     if (getTaskProgress(task) < task.target) return;
                     state.claimedTaskIds.push(id);
@@ -1447,27 +1426,6 @@
                 });
             });
         }
-
-        document.getElementById('btnAddCustomTask').addEventListener('click', () => {
-            const titleInput = document.getElementById('newTaskTitleInput');
-            const typeSelect = document.getElementById('newTaskTypeSelect');
-            const targetInput = document.getElementById('newTaskTargetInput');
-            const title = titleInput.value.trim();
-            const target = Math.max(1, parseInt(targetInput.value, 10) || 100);
-            if (!title) return;
-
-            state.customTasks.push({
-                id: 'custom_' + Date.now(),
-                title,
-                type: typeSelect.value,
-                target,
-                reward: Math.min(5000, target * 10),
-                icon: '⭐'
-            });
-            titleInput.value = '';
-            saveGameState();
-            updateHUD();
-        });
 
         function switchTab(tabName) {
             state.activeTab = tabName;
@@ -1665,8 +1623,8 @@
         // ==========================================
         // 11. REWARDED AD MODAL CONTROLLER (MONETAG + ADSGRAM + FALLBACK)
         // ==========================================
-        // Paste your 8-digit Monetag Telegram Mini App Zone ID here (from show_********()):
-        const MONETAG_ZONE_ID = 'show_12464922';
+        // Official Monetag Telegram Mini App Zone ID (from show_12464922()):
+        const MONETAG_ZONE_ID = '12464922';
         // Optional: Or paste an approved Adsgram Block ID here (e.g. '4821'):
         const ADSGRAM_BLOCK_ID = '';
 
@@ -1721,14 +1679,15 @@
             claimBtn.disabled = true;
             progressBar.style.width = '0%';
 
-            let remaining = 5.0;
-            timerBadge.textContent = '5s remaining';
-            claimBtn.textContent = 'Wait 5s...';
+            const totalDuration = mode === 'autowork' ? 60.0 : 5.0;
+            let remaining = totalDuration;
+            timerBadge.textContent = `${Math.ceil(remaining)}s remaining`;
+            claimBtn.textContent = `Wait ${Math.ceil(remaining)}s...`;
 
             clearInterval(adInterval);
             adInterval = setInterval(() => {
                 remaining = Math.max(0, remaining - 0.1);
-                const pct = ((5.0 - remaining) / 5.0) * 100;
+                const pct = ((totalDuration - remaining) / totalDuration) * 100;
                 progressBar.style.width = `${pct}%`;
 
                 if (remaining > 0) {
@@ -1752,24 +1711,44 @@
             const monetagFn = hasValidMonetag ? window[`show_${MONETAG_ZONE_ID}`] : null;
             if (typeof monetagFn === 'function') {
                 state.isAdOpen = true;
+                const adStartTime = performance.now();
                 monetagFn()
                     .then(() => {
                         state.isAdOpen = false;
+                        // For 4H Auto-Work, enforce full 60-second ad requirement if Monetag closes early
+                        if (mode === 'autowork') {
+                            const elapsedSec = (performance.now() - adStartTime) / 1000;
+                            if (elapsedSec < 58) {
+                                openFallbackSponsorModal(mode);
+                                return;
+                            }
+                        }
                         grantRewardedAdSuccess(mode);
                     })
-                    .catch(() => {
+                    .catch((err) => {
                         state.isAdOpen = false;
+                        console.warn('Monetag no-fill or closed early, using sponsor modal:', err);
                         openFallbackSponsorModal(mode);
                     });
                 return;
+            } else if (hasValidMonetag) {
+                console.warn(`Monetag SDK function show_${MONETAG_ZONE_ID} not ready yet. Check MONETAG_SDK_URL.`);
             }
 
             // 2. Try Adsgram Rewarded Video if configured & active
             if (adsgramController) {
                 state.isAdOpen = true;
+                const adStartTime = performance.now();
                 adsgramController.show()
                     .then(() => {
                         state.isAdOpen = false;
+                        if (mode === 'autowork') {
+                            const elapsedSec = (performance.now() - adStartTime) / 1000;
+                            if (elapsedSec < 58) {
+                                openFallbackSponsorModal(mode);
+                                return;
+                            }
+                        }
                         grantRewardedAdSuccess(mode);
                     })
                     .catch((err) => {
